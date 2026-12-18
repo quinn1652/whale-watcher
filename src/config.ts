@@ -1,0 +1,54 @@
+// Global constants shared across scenes.
+
+/** Screen size. The boat world is rendered with a 3x camera zoom so 16px tiles look chunky. */
+export const GAME_WIDTH = 960;
+export const GAME_HEIGHT = 540;
+export const WORLD_ZOOM = 3;
+export const TILE = 16;
+
+/** Salish Sea palette (SNES-ish: saturated but soft). */
+export const PALETTE = {
+  skyTop: 0xbfd9e6,
+  skyBottom: 0xe8f1f2,
+  sea: 0x2f6f8f,
+  seaDark: 0x1d4f6a,
+  seaLight: 0x5a9bb8,
+  foam: 0xf4f8f8,
+  island: 0x3f6b4a,
+  islandDark: 0x2c4d36,
+  orcaBlack: 0x14161a,
+  saddleGray: 0xb9c0c4,
+  humpbackGray: 0x3a4148,
+  samHair: 0xd2552b,
+  samSkin: 0xf6d2b8,
+  freckle: 0xc0703f,
+  jacket: 0x2a6db0,
+  uiPanel: 0x0b2233,
+  uiAccent: 0xf2b134,
+  puke: 0x9bbf4a,
+  grime: 0x7a6a52,
+  white: 0xffffff,
+} as const;
+
+export const FONT = {
+  // Bundled locally via @fontsource (OFL license) — no network needed.
+  pixel: '"Press Start 2P", monospace',
+};
+
+export const TEXT = {
+  title: { fontFamily: FONT.pixel, fontSize: '36px', color: '#ffffff', stroke: '#0b2233', strokeThickness: 8 },
+  h2: { fontFamily: FONT.pixel, fontSize: '18px', color: '#ffffff', stroke: '#0b2233', strokeThickness: 4 },
+  body: { fontFamily: FONT.pixel, fontSize: '13px', color: '#ffffff', lineSpacing: 8 },
+  dark: { fontFamily: FONT.pixel, fontSize: '13px', color: '#0b2233', lineSpacing: 6 },
+  small: { fontFamily: FONT.pixel, fontSize: '10px', color: '#ffffff' },
+};
+
+export const SCENES = {
+  Boot: 'Boot',
+  Title: 'Title',
+  Boat: 'Boat',
+  UI: 'UI',
+  Photo: 'Photo',
+  Identify: 'Identify',
+  Summary: 'Summary',
+} as const;

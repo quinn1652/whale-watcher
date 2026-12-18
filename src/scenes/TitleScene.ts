@@ -1,0 +1,41 @@
+import Phaser from 'phaser';
+import { SCENES, TEXT } from '../config';
+import { GameState } from '../state/GameState';
+
+export class TitleScene extends Phaser.Scene {
+  private sea!: Phaser.GameObjects.TileSprite;
+
+  constructor() {
+    super(SCENES.Title);
+  }
+
+  create() {
+    const { width, height } = this.scale;
+    this.sea = this.add.tileSprite(0, 0, width / 4, height / 4, 'sea').setOrigin(0).setScale(4);
+
+    this.add.sprite(width / 2 - 120, height / 2 + 70, 'orca').setScale(4);
+    const sam = this.add.sprite(width / 2 + 150, height / 2 + 90, 'sam', 'down0').setScale(6);
+    sam.anims.play('sam-walk-down');
+
+    this.add.text(width / 2, 100, 'WHALE WATCHER', TEXT.title).setOrigin(0.5);
+    this.add.text(width / 2, 160, 'A Day in the Life of Sam the Naturalist', { ...TEXT.h2, fontSize: '14px' }).setOrigin(0.5);
+
+    const start = this.add.text(width / 2, height - 60, 'PRESS E OR CLICK TO BOARD', TEXT.h2).setOrigin(0.5);
+    this.tweens.add({ targets: start, alpha: 0.2, yoyo: true, repeat: -1, duration: 600 });
+
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      GameState.reset();
+      this.scene.start(SCENES.Boat);
+    };
+    this.input.keyboard!.once('keydown-E', go);
+    this.input.keyboard!.once('keydown-SPACE', go);
+    this.input.once('pointerdown', go);
+  }
+
+  update(_t: number, dt: number) {
+    this.sea.tilePositionX += dt * 0.01;
+  }
+}
