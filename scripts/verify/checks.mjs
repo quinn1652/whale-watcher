@@ -35,7 +35,7 @@ export async function playthrough(browser, base) {
   await page.keyboard.press('Escape');
   await sleep(800);
 
-  await boat(`b.startEncounter('srkw', 'port'); b.sam.setPosition(20*${TILE}+16, 1*${TILE}+28);`);
+  await boat(`b.sam.setPosition(20*${TILE}+16, 1*${TILE}+28); b.startEncounter('srkw', 'port');`);
   await sleep(3500);
   await shot(page, 'encounter');
   await boat(`b.captainPun(true);`);
@@ -189,5 +189,60 @@ export async function dialog(browser, base) {
   check(r.lastBottom <= 540 - 14, `choices stay inside the dialog box (last bottom ${Math.round(r.lastBottom)})`);
   await sleep(300);
   await shot(page, 'dialog-wrapped-choices');
+  await page.close();
+}
+
+/**
+ * Whale catalog: data sanity, roster ↔ catalog links, family-sized encounters, and Jack
+ * (T137A) showing up alone and breaching by the rail.
+ */
+export async function catalog(browser, base) {
+  let page = await openPage(browser, base, '?scene=Boat');
+  await sleep(1500);
+  const r = await page.evaluate(() => {
+    const c = window.__catalog;
+    const jack = c.findWhale('T137A');
+    return {
+      problems: c.catalogProblems(),
+      total: c.CATALOG.length,
+      living: { srkw: c.CATALOG.filter((w) => w.species === 'srkw' && c.isAlive(w)).length },
+      rosterLinked: c.WHALES.every((w) => w.catalog && w.fact),
+      t2c: c.findWhale('T2C')?.id,
+      bigMama: c.findWhale('BCY0324')?.names[0],
+      j35kids: c.children('J35').map((w) => w.id),
+      jack: jack && { solo: jack.behaviors.includes('solo'), showoff: jack.behaviors.includes('boat-showoff'), mom: jack.mother, companions: c.travelCompanions('T137A').length },
+    };
+  });
+  check(r.problems.length === 0, `catalog has no data problems${r.problems.length ? `: ${r.problems.slice(0, 5).join('; ')}` : ''}`);
+  check(r.total > 400, `catalog is populated (${r.total} whales)`);
+  check(r.living.srkw === 77, `living Southern Residents match the guide roster of 77 (${r.living.srkw})`);
+  check(r.rosterLinked, 'every photo-ID roster whale links to a catalog entry with a fact');
+  check(r.t2c === 'T002C' && r.bigMama === 'Big Mama', `spoken IDs and alt IDs resolve (T2C → ${r.t2c}, BCY0324 → ${r.bigMama})`);
+  check(r.j35kids.includes('J47') && r.j35kids.includes('J65'), `family links work (J35's calves: ${r.j35kids.join(', ')})`);
+  check(r.jack?.solo && r.jack?.showoff && r.jack?.mom === 'T137' && r.jack?.companions === 0, `Jack is a solo show-off, son of T137 (${JSON.stringify(r.jack)})`);
+
+  // Jack shows up alone at the rail and breaches.
+  await page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); b.sam.setPosition(20*${TILE}+16, 1*${TILE}+28); b.startEncounter('biggs', 'port', 'T137A'); })()`);
+  await sleep(2950);
+  await shot(page, 'jack-breach');
+  const e = await page.evaluate(`(() => { const e = window.__game.scene.getScene('Boat').encounter; return { n: e.sprites.length, id: e.whale.id, breaching: !!e.breachTimer }; })()`);
+  check(e.n === 1 && e.id === 'T137A' && e.breaching, `Jack's encounter is one whale with breaches scheduled (${JSON.stringify(e)})`);
+  // A matriline arrives together.
+  await page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); b.endEncounter(); b.startEncounter('srkw', 'port', 'J35'); })()`);
+  const n = await page.evaluate(`window.__game.scene.getScene('Boat').encounter.sprites.length`);
+  check(n === 6, `J35's family (J17s, 7 living) arrives as a capped group of 6 (${n})`);
+  await page.close();
+
+  page = await openPage(browser, base, '?scene=Identify&whaleId=T137A&quality=0.9');
+  await sleep(1200);
+  // Pick the card that is Jack and check the reveal mentions his mother.
+  const ok = await page.evaluate(() => {
+    const s = window.__game.scene.getScene('Identify');
+    s.reveal(window.__catalog.getWhale('T137A'), window.__catalog.getWhale('T137A'), 0.9);
+    return s.children.list.some((o) => o.type === 'Text' && /Mom: T137 "Loon"/.test(o.text) && /Jack/.test(o.text));
+  });
+  check(ok, 'ID reveal for Jack shows his fact and his mom');
+  await sleep(300);
+  await shot(page, 'id-jack-reveal');
   await page.close();
 }

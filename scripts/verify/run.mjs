@@ -19,6 +19,7 @@ const CHECKS = {
   viewfinder: checks.viewfinder,
   map: checks.map,
   dialog: checks.dialog,
+  catalog: checks.catalog,
 };
 
 const args = process.argv.slice(2);

@@ -56,7 +56,8 @@ Most of the "true to life" stuff lives in `src/data/`:
 
 | File | What's in it |
 |---|---|
-| `whales.ts` | The photo-ID catalog: each whale's ID, nickname, fin shape, nicks, saddle patch and a fun fact |
+| `whales.ts` | The photo-ID roster: which whales you can photograph, and each one's fin shape, nicks and saddle patch |
+| `catalog/` | Every whale from the regional ID guides: names, family tree, ID traits, behaviors (lone travelers, breachers...) and stories. Edit `biggs.ts`, `srkw.ts`, `humpbacks.ts` or `grays.ts` |
 | `locations.ts` | Real places on the route, which species show up there, and other wildlife |
 | `geo.ts` | The captain's route and the minimap islands |
 | `boatLayout.ts` | The deck plan as an ASCII grid (`#` rail, `W` wall, `s` seat…) |

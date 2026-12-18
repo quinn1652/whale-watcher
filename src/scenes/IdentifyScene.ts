@@ -2,6 +2,15 @@ import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { SPECIES_LABEL, WHALES, getWhale, type WhaleProfile } from '../data/whales';
+import { mother, spokenId } from '../data/catalog';
+
+/** "Mom: T137 'Loon'" from the catalog, when the mother is known. */
+function familyLine(w: WhaleProfile): string {
+  const m = mother(w.catalog.id);
+  if (!m) return '';
+  const id = m.species === 'biggs' ? spokenId(m.id) : m.id;
+  return `\nMom: ${id}${m.names[0] ? ` "${m.names[0]}"` : ''}`;
+}
 import { CLOSEUP_PX, paintSea, paintSky, paintSplash, paintWhale } from '../art/whaleArt';
 import { canvasTexture, rng } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
@@ -84,7 +93,7 @@ export class IdentifyScene extends Phaser.Scene {
       GameState.log.push(`ID'd ${actual.id}${actual.nickname ? ` (${actual.nickname})` : ''}`);
     }
     const msg = correct
-      ? `YES! That's ${actual.id}${actual.nickname ? ` "${actual.nickname}"` : ''}, a ${SPECIES_LABEL[actual.species]} (${actual.group}).\n\n${actual.fact}`
+      ? `YES! That's ${actual.id}${actual.nickname ? ` "${actual.nickname}"` : ''}, a ${SPECIES_LABEL[actual.species]} (${actual.group}).\n\n${actual.fact}${familyLine(actual)}`
       : `NOT QUITE — that was ${actual.id}. Look closely at the nicks and the saddle patch!`;
     this.add.rectangle(470, 290, width - 490, 200, PALETTE.uiPanel).setOrigin(0).setStrokeStyle(2, 0xffffff);
     this.add.text(485, 300, msg, { ...TEXT.body, fontSize: '11px', wordWrap: { width: width - 520 } });

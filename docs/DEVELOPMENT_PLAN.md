@@ -91,7 +91,8 @@ src/
     whaleArt.ts         pixel-art side-view whales (from each whale's data) + photo backdrops
   data/                 ← most content edits happen here
     boatLayout.ts       ASCII deck plan
-    whales.ts           ID catalog (fin shape, nicks, saddle, facts)
+    whales.ts           photo-ID roster (catalog ID + fin shape, nicks, saddle)
+    catalog/            every whale in the ID guides: family, traits, behaviors, stories
     locations.ts        real places + sighting odds + wildlife
     geo.ts              trip route: water-only paths between stops
     coastline.json      real coastline + island names from OpenStreetMap (npm run map:data)
@@ -182,6 +183,7 @@ with Sam.
 
 ### To verify
 - [ ] Each whale in `src/data/whales.ts`: ID, nickname, sex, birth year, pod/matriline, **still alive**, and that the fun fact is accurate
+- [ ] The catalog (`src/data/catalog/`) was transcribed Dec 17, 2026 from Orca Conservancy and Our Wild Puget Sound. Spot-check the roster whales' entries and the behavior tags. Known guide conflicts are noted in the entries (J56 and L86 birth years; J64 is mentioned but not on the J Pod roster)
 - [ ] Fin shapes: tune `height / hook / roundTip / nicks / saddle` so each placeholder fin resembles the real animal
 - [ ] Location sighting odds in `locations.ts` (ask a naturalist where each species actually turns up)
 - [ ] Place coordinates and the default route (`geo.ts`). Is this a realistic trip from Anacortes?

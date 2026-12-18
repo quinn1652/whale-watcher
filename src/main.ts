@@ -33,10 +33,12 @@ const game = new Phaser.Game({
 });
 
 // Dev only: poke at the game from the browser console, e.g.
-//   __game.scene.getScene('Boat').startEncounter('srkw', 'port')
+//   __game.scene.getScene('Boat').startEncounter('biggs', 'port', 'T137A')   // Jack!
+//   __catalog.findWhale('T2C'), __catalog.children('J35'), __catalog.withBehavior('solo')
 if (import.meta.env.DEV) {
   const w = window as unknown as Record<string, unknown>;
   w.__game = game;
   // map helpers for scripts/verify (route-in-water checks)
   void Promise.all([import('./data/geo'), import('./map/chart')]).then(([geo, chart]) => (w.__map = { ...geo, ...chart }));
+  void Promise.all([import('./data/catalog'), import('./data/whales')]).then(([catalog, whales]) => (w.__catalog = { ...catalog, ...whales }));
 }

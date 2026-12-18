@@ -1,4 +1,7 @@
-// Whale catalog used by the Photo-ID mechanic.
+// Photo-ID roster: the whales the game can draw and ask you to identify.
+//
+// Each entry points at the full catalog (src/data/catalog/), where names, family, traits,
+// behaviors and facts live. This file only adds what the art needs: the fin shape.
 //
 // ⚠️ ACCURACY: Every entry has `verified: false` until it has been checked against a
 // current ID guide (Center for Whale Research census, Orca Conservancy, Our Wild Puget
@@ -9,6 +12,8 @@
 // numbers by eyeballing reference photos so each whale's fin looks like the real one,
 // WITHOUT copying the photos themselves into the game (see docs/DEVELOPMENT_PLAN.md,
 // "Art & photo rights").
+
+import { findWhale, getGroup, spokenId, type CatalogWhale } from './catalog';
 
 export type Species = 'srkw' | 'biggs' | 'humpback' | 'gray' | 'minke';
 
@@ -36,10 +41,11 @@ export interface FinFeatures {
 }
 
 export interface WhaleProfile {
+  /** ID as shown in game, the way it's said on the water (T65A, J35, BCY0324). */
   id: string;
   nickname?: string;
   species: Species;
-  /** Pod (Residents) or matriline (Bigg's) */
+  /** Pod + matriline (Residents), matriline (Bigg's), or "Travels solo". */
   group: string;
   sex?: 'M' | 'F' | 'unknown';
   birthYear?: number;
@@ -47,70 +53,72 @@ export interface WhaleProfile {
   /** One fun, true fact a naturalist might share on the PA. */
   fact: string;
   verified: boolean;
+  /** Everything else known about this whale (family, traits, behaviors, stories). */
+  catalog: CatalogWhale;
 }
 
-export const WHALES: WhaleProfile[] = [
+interface RosterEntry {
+  /** Catalog ID or alias (T65A, BCY0324...). */
+  id: string;
+  features: FinFeatures;
+  /** Override the catalog's fact. */
+  fact?: string;
+}
+
+const ROSTER: RosterEntry[] = [
   // ---- Southern Residents (J, K, L pods) -------------------------------------
-  {
-    id: 'J35', nickname: 'Tahlequah', species: 'srkw', group: 'J pod', sex: 'F', birthYear: 1998,
-    features: { height: 0.5, hook: 0.35, roundTip: 0.8, nicks: [], saddle: 'open', saddleBrightness: 0.8 },
-    fact: 'In 2018 she carried her calf who died for 17 days and ~1,000 miles — a "tour of grief" seen around the world.',
-    verified: false,
-  },
-  {
-    id: 'J27', nickname: 'Blackberry', species: 'srkw', group: 'J pod', sex: 'M', birthYear: 1991,
-    features: { height: 0.95, hook: 0.05, roundTip: 0.6, nicks: [0.55], saddle: 'closed', saddleBrightness: 0.7 },
-    fact: 'TODO: add a Blackberry fact (check with an ID guide).',
-    verified: false,
-  },
-  {
-    id: 'J26', nickname: 'Mike', species: 'srkw', group: 'J pod', sex: 'M', birthYear: 1991,
-    features: { height: 0.92, hook: 0.15, roundTip: 0.5, nicks: [0.3, 0.7], saddle: 'open', saddleBrightness: 0.6 },
-    fact: 'TODO: add a Mike fact (check with an ID guide).',
-    verified: false,
-  },
-  {
-    id: 'L87', nickname: 'Onyx', species: 'srkw', group: 'L pod', sex: 'M', birthYear: 1992,
-    features: { height: 0.9, hook: -0.05, roundTip: 0.55, nicks: [0.45], saddle: 'closed', saddleBrightness: 0.5 },
-    fact: 'An L-pod male who has spent years traveling with other pods after losing his own family members.',
-    verified: false,
-  },
+  { id: 'J35', features: { height: 0.5, hook: 0.35, roundTip: 0.8, nicks: [], saddle: 'open', saddleBrightness: 0.8 } },
+  { id: 'J27', features: { height: 0.95, hook: 0.05, roundTip: 0.6, nicks: [0.55], saddle: 'open', saddleBrightness: 0.7 } },
+  { id: 'J26', features: { height: 0.92, hook: 0.15, roundTip: 0.5, nicks: [0.3, 0.7], saddle: 'open', saddleBrightness: 0.6 } },
+  // Notch: one big notch mid-way up the trailing edge.
+  { id: 'J47', features: { height: 0.8, hook: 0.05, roundTip: 0.55, nicks: [0.48, 0.5, 0.52], saddle: 'open', saddleBrightness: 0.75 } },
+  { id: 'L87', features: { height: 0.9, hook: -0.05, roundTip: 0.55, nicks: [0.45], saddle: 'closed', saddleBrightness: 0.5 } },
 
   // ---- Bigg's (transient) killer whales — T-numbers --------------------------
-  {
-    id: 'T65A', species: 'biggs', group: 'T65A matriline', sex: 'F',
-    features: { height: 0.5, hook: 0.25, roundTip: 0.1, nicks: [0.6], saddle: 'closed', saddleBrightness: 0.9 },
-    fact: "Bigg's eat marine mammals (seals, sea lions, porpoises), so they're often quiet hunters.",
-    verified: false,
-  },
-  {
-    id: 'T137', species: 'biggs', group: 'T137 matriline', sex: 'F',
-    features: { height: 0.45, hook: 0.4, roundTip: 0.15, nicks: [0.25, 0.5], saddle: 'closed', saddleBrightness: 0.85 },
-    fact: 'TODO: add a T137 fact.',
-    verified: false,
-  },
-  {
-    id: 'T36A', species: 'biggs', group: 'T36A matriline', sex: 'F',
-    features: { height: 0.5, hook: 0.1, roundTip: 0.05, nicks: [], saddle: 'closed', saddleBrightness: 1 },
-    fact: 'TODO: add a T36A fact.',
-    verified: false,
-  },
+  // Jack: tall, straight adult-male fin. TODO: add his real nicks from reference photos.
+  { id: 'T137A', features: { height: 0.97, hook: 0.08, roundTip: 0.15, nicks: [], saddle: 'closed', saddleBrightness: 0.95 } },
+  { id: 'T137', features: { height: 0.45, hook: 0.4, roundTip: 0.15, nicks: [0.25, 0.5], saddle: 'closed', saddleBrightness: 0.85 } },
+  // Chainsaw: a ragged, saw-toothed trailing edge.
+  { id: 'T63', features: { height: 1, hook: 0, roundTip: 0.05, nicks: [0.22, 0.36, 0.5, 0.64, 0.78], saddle: 'closed', saddleBrightness: 0.8 } },
+  { id: 'T65A', features: { height: 0.5, hook: 0.25, roundTip: 0.1, nicks: [0.6], saddle: 'closed', saddleBrightness: 0.9 } },
+  { id: 'T36A', features: { height: 0.5, hook: 0.1, roundTip: 0.05, nicks: [], saddle: 'closed', saddleBrightness: 1 } },
 
   // ---- Humpbacks (ID'd by fluke underside; fin used as a stand-in for now) ----
-  {
-    id: 'BCY0324', nickname: 'Big Mama', species: 'humpback', group: 'Salish Sea humpbacks', sex: 'F',
-    features: { height: 0.25, hook: 0.6, roundTip: 0.3, nicks: [0.4], saddle: 'none', saddleBrightness: 0 },
-    fact: "One of the humpbacks credited with the 'humpback comeback' to the Salish Sea, with many calves.",
-    verified: false,
-  },
+  { id: 'BCY0324', features: { height: 0.25, hook: 0.6, roundTip: 0.3, nicks: [0.4], saddle: 'none', saddleBrightness: 0 } },
 ];
+
+export const WHALES: WhaleProfile[] = ROSTER.map(toProfile);
+
+function toProfile(r: RosterEntry): WhaleProfile {
+  const c = findWhale(r.id);
+  if (!c) throw new Error(`Roster whale ${r.id} is not in the catalog`);
+  return {
+    id: c.species === 'biggs' ? spokenId(c.id) : r.id,
+    nickname: c.names[0],
+    species: c.species,
+    group: groupLabel(c),
+    sex: c.sex === '?' ? 'unknown' : c.sex,
+    birthYear: c.born,
+    features: r.features,
+    fact: r.fact ?? c.fact ?? c.notes[0] ?? `${SPECIES_LABEL[c.species]}.`,
+    verified: false,
+    catalog: c,
+  };
+}
+
+function groupLabel(c: CatalogWhale): string {
+  if (c.behaviors.includes('solo')) return 'often travels solo';
+  if (c.species === 'srkw') return `${c.pod} pod, ${c.group}`;
+  const g = getGroup(c.group);
+  return g?.key ?? c.group;
+}
 
 export function whalesBySpecies(species: Species): WhaleProfile[] {
   return WHALES.filter((w) => w.species === species);
 }
 
 export function getWhale(id: string): WhaleProfile {
-  const w = WHALES.find((x) => x.id === id);
+  const w = WHALES.find((x) => x.id === id) ?? WHALES.find((x) => findWhale(id) === x.catalog);
   if (!w) throw new Error(`Unknown whale ${id}`);
   return w;
 }

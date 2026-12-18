@@ -1,0 +1,956 @@
+// Bigg's (transient) killer whales, transcribed from Our Wild Puget Sound's
+// "Meet the Transient Orcas" guide (see SOURCES in ./index.ts), plus Orca Behavior
+// Institute notes on T137A Jack. Notes are paraphrased; statuses are as of the read date.
+//
+// T-numbers use the official 3-digit form (T002C). People say "T2C" out loud.
+// Mothers come from the T-number automatically (T137A → T137) unless set with mom=.
+
+import { defineGroup, type GroupDef } from './parse';
+
+const S = 'owps-biggs' as const;
+const biggs = (def: Omit<GroupDef, 'species' | 'source'>) => defineGroup({ ...def, species: 'biggs', source: S });
+/** A lone male (or female) who travels on his own; his group key is his own ID. */
+const loner = (row: string, details: GroupDef['details'] = {}, extra: Partial<GroupDef> = {}) => {
+  const id = row.split('|')[0].trim();
+  return biggs({
+    key: id,
+    members: [row],
+    notes: ['Travels on his own, as many adult Bigg\'s males do once they leave their mother.'],
+    ...extra,
+    details: { [id]: { behaviors: ['solo'], ...details[id] } },
+  });
+};
+
+export const BIGGS = [
+  biggs({
+    key: 'T2Bs', matriarch: 'T002B', travelsWith: ['T60s'],
+    members: ['T002B | Pedder | F | 1979'],
+    past: [
+      'T002 | Florencia/Pointednose Cow | F | | status=presumed-deceased',
+      'T002B2 | | ? | 2018-2018',
+    ],
+    notes: ['The T2s were hit hard by the 1960s-70s capture era.'],
+    details: {
+      T002: { notes: ['Captured in Pedder Bay in 1970 with T001, T003, T004 and T005; she and T001 escaped the net pen 7 months later.', 'Had three calves (T002A Bajo, T002B Pedder, T002C Tasu) before disappearing in 2009.'] },
+      T002B: { travelsWith: ['T60s'], notes: ['Named for Pedder Bay, where her mother was captured.'] },
+    },
+  }),
+  biggs({
+    key: 'T2Cs', matriarch: 'T002C',
+    members: [
+      'T002C | Tasu | F | 1989 | mom=T002',
+      'T002C1 | Rocky | M | 2002',
+      'T002C3 | Lucy | ? | 2011',
+      'T002C5 | Guardian | ? | 2019',
+      'T002C6 | Yukon | ? | 2025',
+    ],
+    past: ['T002C2 | Tumbo | M | 2005-2020', 'T002C4 | Kanu | ? | 2017-2021'],
+    details: {
+      T002C2: {
+        traits: ['Curved spine (scoliosis) that got worse as he aged.'],
+        fact: "T2C2 'Tumbo' had scoliosis and couldn't hunt, so his family shared their kills and took turns swimming beside him.",
+        notes: ['Could not hunt or keep up; his family shared food with him and took turns swimming next to him until 2020.'],
+      },
+    },
+  }),
+  biggs({
+    key: 'T7Bs', matriarch: 'T007B',
+    members: [
+      'T007B | Spiller | F | 1982',
+      'T007B3 | Knox | M | 2005',
+      'T007B4 | Moonraker | M | 2010',
+      'T007B6 | Domino | M | 2018',
+      'T007B7 | Spectre | M | 2022',
+    ],
+    past: [
+      'T007 | Innis | F | 1961-2013',
+      'T009 | Kanduke | M | 1971-1990 | mom=T007',
+      'T007A | Arrow | M | 1976-2013',
+      'T007C | Blunden | ? | 1990-2002',
+      'T007B1 | | ? | 1995-?',
+      'T007B2 | | ? | 1998-?',
+      'T007B5 | | ? | 2014-2016',
+    ],
+    details: {
+      T007: { notes: ['Captured in Pedder Bay on Aug 16, 1975 with T009 and Nootka III, then released.'] },
+      T009: { notes: ['Presumed son of T007. Sold to Marineland Ontario, then SeaWorld Orlando; died in captivity in 1990.'] },
+    },
+  }),
+  biggs({
+    key: 'T10s', matriarch: 'T010',
+    members: ['T010 | Langara | F | <1964'],
+    past: ['T010C | Bones | M | 1999-2024', 'T010B | Siwash | M | 1983-2017'],
+  }),
+  biggs({
+    key: 'T18s', matriarch: 'T018',
+    members: [
+      'T018 | Esperanza | F | <1955 | status=presumed-deceased',
+      'T019 | Nootka/Mooyah | F | <1965 | mom=T018',
+      'T019B | Galiano | M | 1995',
+      'T019C | Spouter | M | 2001',
+    ],
+    past: ['T019A | | ? | 1984-1989'],
+    notes: [
+      'Three generations in one group. T019 got her number before anyone knew she was T018\'s daughter, hence the odd naming.',
+      'Expert hunters, known to take minke whales.',
+    ],
+    details: {
+      T018: { behaviors: ['matriarch', 'hunter'], notes: ['Not seen since 2024; presumed deceased.'] },
+      T019: { behaviors: ['hunter'] },
+      T019B: { behaviors: ['hunter'] },
+      T019C: { behaviors: ['hunter'] },
+    },
+  }),
+  biggs({
+    key: 'T23Ds', matriarch: 'T023',
+    members: [
+      'T023 | Janice/Warmsprings | F | 1964 | mom=T025',
+      'T023D | Axle/Brightly | F | 1993',
+      'T023D3 | Robin | M | 2012',
+      'T023D4 | Sixx/Ross | F | 2015',
+      'T023D5 | Wildside | F | 2019',
+      'T023D6 | | ? | 2026',
+    ],
+    past: [
+      'T024 | Grace/Gooshdeiheen | M | 1974-?',
+      'T023A | | ? | 1980-1986',
+      'T023B | | ? | 1985-1985',
+      'T023D1 | Vispera | ? | -?',
+      'T023D2 | | ? | -?',
+    ],
+    details: {
+      T023: { fact: 'T23 is nicknamed Janice, after Janis Joplin, and her daughter T23C is Cindy, after Cyndi Lauper.', notes: ['Named after Janis Joplin.', 'Mother of the T23Cs, who split off into their own matriline.'] },
+      T023D4: { notes: ['Named after Nikki Sixx.'] },
+      T023A: { notes: ['Some sources say T023A died the year it was born.'] },
+    },
+  }),
+  biggs({
+    key: 'T23Cs', matriarch: 'T023C',
+    members: [
+      'T023C | Cindy/Freshwater | F | 1990',
+      'T023C3 | Durban | F | 2009',
+      'T023C4 | Bunzie | ? | 2013',
+      'T023C5 | Grym | F | 2018',
+      'T023C6 | Cascade | ? | 2023',
+    ],
+    past: ['T023C1 | Haat | ? | 2003-2008', 'T023C2 | Berth | ? | 2007-?'],
+    details: { T023C: { notes: ['Named after Cyndi Lauper.'] } },
+  }),
+  biggs({
+    key: 'T26s', matriarch: 'T026',
+    members: ['T026 | Saoirse | F | <1966', 'T026A | Ursula | F | 1990', 'T026A2 | | ? | 2019', 'T026A3 | | ? | 2022'],
+    details: { T026: { notes: ['Captured in Budd Inlet in 1976, later released.'] } },
+  }),
+  biggs({
+    key: 'T28s', matriarch: 'T028',
+    members: ['T028 | Khaz | F | ~1972', 'T028C | Lluvia | F | 2013', 'T028D | Gwaii | ? | 2007', 'T028E | | ? | 2013'],
+    notes: ['Khaz is also the mother of T146 Oamaru, T028A Slocum and T028B Lydonia, who lead their own matrilines.'],
+  }),
+  biggs({
+    key: 'T28As', matriarch: 'T028A',
+    members: ['T028A | Slocum | F | 1994', 'T028A1 | | M | 2012', 'T028A2 | | ? | 2018', 'T028A3 | | ? | 2021'],
+    details: {
+      T028A: {
+        traits: ['Straight, tall-looking dorsal fin, like a male\'s.'],
+        fact: "T28A 'Slocum' has such a straight dorsal fin that researchers thought she was a male for years.",
+        notes: ['Presumed male for years because of her straight fin.'],
+      },
+    },
+  }),
+  biggs({
+    key: 'T28Bs', matriarch: 'T028B',
+    members: ['T028B | Lydonia | F | 1997', 'T028B1 | | ? | 2015', 'T028B2 | | ? | 2018', 'T028B3 | | ? | 2024'],
+  }),
+  biggs({
+    key: 'T30s', matriarch: 'T030', travelsWith: ['T41s'],
+    members: [
+      'T030A | Sequoia | M | 1986',
+      'T030B | Lyra | F | 1993',
+      'T030B1 | Vega | ? | 2012',
+      'T030B2 | Capella | ? | 2017',
+      'T030B3 | Vesper | ? | 2024',
+      'T030C | Salix | F | 2005',
+    ],
+    past: ['T030 | Elwha | F | ~1967-2024'],
+    notes: ['T030A Sequoia and T030C Salix often travel together without the T030Bs.'],
+    details: { T030A: { travelsWith: ['T030C'] }, T030C: { travelsWith: ['T030A'] } },
+  }),
+  biggs({
+    key: 'T34s', matriarch: 'T034', travelsWith: ['T37Bs'],
+    members: ['T034 | Grace | F | <1969', 'T034A | Pachamama | F | 2007', 'T034A2 | Amaru | ? | 2024', 'T034B | Sonder | F | 2017'],
+    past: ['T034A1 | | ? | 2019-2024'],
+    notes: ['Some think T037 Pizza Fin may be Grace\'s daughter.'],
+    details: { T034A1: { notes: ['Dispersed from the family at about two years old to travel with other groups; last seen July 2022.'] } },
+  }),
+  biggs({
+    key: 'T35s', matriarch: 'T035', travelsWith: ['T38s', 'T38As'],
+    members: [
+      'T035 | Rooby Roo | F | 1970',
+      'T035A | Lester | F | 1998',
+      'T035A1 | Opal | F | 2010',
+      'T035A1A | | ? | 2026 | status=unconfirmed',
+      'T035A2 | Topaz | ? | 2013',
+      'T035A3 | Garnet | ? | 2018',
+      'T035A4 | Agate | F | 2022',
+      'T035A5 | | ? | 2026 | status=unconfirmed',
+    ],
+    notes: ['Rooby Roo is also the mother of T038 Graeme and often travels with the T38s. The T35As are often with the T38As.', 'The T35A kids are all named after gemstones.'],
+    details: {
+      T035A1A: { notes: ['T035A1 Opal was seen in Howe Sound with a calf in July 2026; not yet confirmed.'] },
+      T035A5: { notes: ['A possible second young calf in the T35As; not yet confirmed.'] },
+    },
+  }),
+  biggs({
+    key: 'T36s', matriarch: 'T036',
+    members: [
+      'T036 | Flapjack | F | <1970',
+      'T036B | Tattertip | F | 1998',
+      'T036B1 | Bhotia | F | 2009',
+      'T036B1A | Maple | F | 2025',
+      'T036B2 | Greenfelder | F | 2013',
+      'T036B4 | Auk | ? | 2024',
+    ],
+    past: ['T036B3 | Chip | M | 2018-2023', 'T036C | | ? | 2004-2009'],
+    notes: ['Flapjack is thought to be the mother of T137 Loon and T099 Bella.', 'The guide has right/left fin, saddle and eye patch photos for this family.'],
+    details: {
+      T036B1A: { notes: ['Seen with the T36Bs in January 2025; assumed to be Bhotia\'s first calf.'] },
+      T036B4: { notes: ['First spotted in February 2024 by Ocean Wise Research in the Strait of Georgia.'] },
+    },
+  }),
+  biggs({
+    key: 'T36As', matriarch: 'T036A',
+    members: [
+      'T036A | Leland | F | 1990',
+      'T036A1 | Tierna | F | 2005',
+      'T036A1A | Drift | M | 2022',
+      'T036A2 | Kailas | F | 2012',
+      'T036A2A | Rogue | ? | 2025',
+      'T036A3 | Storm/Mike III | M | 2015',
+      'T036A5 | Squall | M | 2021',
+    ],
+    past: ['T036A4 | | ? | 2019-2019'],
+    notes: ['T036A2 and T036A3 sometimes travel together apart from the rest.'],
+    details: {
+      T036A: { behaviors: ['grieving'], notes: ['Was seen carrying her calf T036A4 after it died in 2019.'] },
+      T036A2: { behaviors: ['independent'], travelsWith: ['T036A3'] },
+      T036A3: { behaviors: ['independent'], travelsWith: ['T036A2'] },
+    },
+  }),
+  biggs({
+    key: 'T37Bs', matriarch: 'T037', travelsWith: ['T34s'],
+    members: [
+      'T037 | Rocky III/Pizza Fin | F | 1979',
+      'T037B | Harald | F | 1998',
+      'T037B1 | Lance | M | 2012',
+      'T037B3 | Slice | F | 2022',
+    ],
+    past: ['T037B2 | Trident | ? | 2017-2021'],
+    notes: ['Pizza Fin is also the mother of T037A Volker (the T37As).'],
+    details: {
+      T037: {
+        travelsWith: ['T36s', 'T34s'],
+        fact: "T37 is nicknamed 'Pizza Fin', and her granddaughter is 'Slice'.",
+        notes: ['Sometimes travels with the T36s instead of the T37Bs.', 'Possibly the daughter of T034 Grace.'],
+      },
+    },
+  }),
+  biggs({
+    key: 'T37As', matriarch: 'T037A',
+    members: [
+      'T037A | Volker | F | 1994',
+      'T037A1 | Inyo | F | 2007',
+      'T037A2 | Inky | M | 2009',
+      'T037A3 | Spinnaker | M | 2012',
+      'T037A4 | Crinkle | F | 2015',
+    ],
+    past: ['T037A5 | Jib | M | 2019-2024'],
+    notes: ['Known to travel with other groups. Guide has right/left fin and saddle photos.'],
+    details: { T037A1: { behaviors: ['independent'], notes: ['Has dispersed and no longer travels with the T37As.'] } },
+  }),
+  biggs({
+    key: 'T38s', matriarch: 'T038', travelsWith: ['T35s'],
+    members: [
+      'T038 | Graeme | F | 1980 | mom=T035',
+      'T038B | Monsoon/Jane | F | 2003',
+      'T038B1 | Hydra/Cook | ? | 2018',
+      'T038B2 | Mist | ? | 2023',
+      'T038C | Borrowman | M | 2008',
+      'T038D | Falconer | M | 2012',
+      'T038E | Hocker | F | 2017',
+      'T038F | Proctor | ? | 2024',
+    ],
+    details: {
+      T038C: { behaviors: ['independent'], travelsWith: ['T038E'], notes: ['Often travels apart from the family with his sister T038E.'] },
+      T038E: { behaviors: ['independent'], travelsWith: ['T038C'] },
+    },
+  }),
+  biggs({
+    key: 'T38As', matriarch: 'T038A', travelsWith: ['T35s'],
+    members: ['T038A | Dana/Arrow | F | 2000', 'T038A2 | Archer | ? | 2020', 'T038A3 | Quill | ? | 2024'],
+    past: ['T038A1 | | ? | 2015-2021'],
+  }),
+  biggs({
+    key: 'T41s', matriarch: 'T041', travelsWith: ['T30s'],
+    members: [
+      'T041 | Lawrie | F | <1966',
+      'T041A | Jemison | F | 1988',
+      'T041A2 | Tree | ? | 2013',
+      'T041A3 | Mola | ? | 2018',
+      'T041A4 | Cedar | ? | 2025',
+    ],
+    past: ['T041A1 | Palm | ? | 2011-2016'],
+  }),
+  biggs({
+    key: 'T46s', matriarch: 'T046',
+    members: [
+      'T122 | Centeki | F | ~1982 | mom=T046',
+      'T046D | Strider | M | 2000 | status=missing',
+      'T046E | Thor | M | 2003',
+      'T046F | Loki | M | 2012',
+    ],
+    past: ['T046 | Wake | F | ~1966-2023', 'T046A | | ? | ~1980-?'],
+    notes: ['The T46s went unseen for about 13 years; in the meantime T122 and T123 were catalogued separately and later turned out to be Wake\'s daughters.'],
+    details: {
+      T046: {
+        behaviors: ['matriarch'],
+        fact: 'T46 Wake was captured in Budd Inlet in 1976 and released. She went on to found one of the biggest Bigg\'s families in the Salish Sea.',
+        notes: ['Captured in Budd Inlet in 1976, then released; had many children and grandchildren (T46Bs, T46Cs, T123s).', 'Appears to have died in 2023.'],
+      },
+      T122: { notes: ['Likely Wake\'s daughter; still travels with the T46s.'] },
+      T046D: { behaviors: ['independent'], notes: ['Not seen since September 2025. Has traveled on his own as far north as Juneau.'] },
+      T046A: { notes: ['Some think T046A and T122 are the same whale; the consensus is they are different.'] },
+    },
+  }),
+  biggs({
+    key: 'T46Bs', matriarch: 'T046B',
+    members: [
+      'T046B | Raksha | F | 1988',
+      'T046B1 | Tread | F | 2003',
+      'T046B1A | Tsakani | F | 2015',
+      'T046B1C | Tide | M | 2022',
+      'T046B1D | Tashi | M | 2025',
+      'T046B2 | Akela | F | 2008',
+      'T046B2B | Takaya | F | 2023',
+      'T046B3 | Sedna | F | 2011',
+      'T046B3A | Munro | ? | 2025',
+      'T046B4 | Quiver | M | 2014',
+      'T046B6 | Sol | F | 2019',
+      'T046B7 | Tala | ? | 2023',
+      'T046B8 | Pi | ? | 2026 | status=unconfirmed',
+    ],
+    past: [
+      'T046B1B | Tl\'uk | M | 2018-2021 | status=presumed-deceased',
+      'T046B2A | | ? | 2021-2022',
+      'T046B5 | | ? | 2016-2016',
+    ],
+    notes: ['The T46B1s (Tread and her kids) often travel apart from the rest.'],
+    details: {
+      T046B1: { behaviors: ['independent'] },
+      T046B1B: {
+        traits: ['Pale gray-white body that got lighter as he grew.'],
+        fact: "T46B1B 'Tl'uk' was a famous white orca who grew paler every year. He hasn't been seen since 2021.",
+        notes: ['Not seen with his family since April 2021.'],
+      },
+      T046B5: { notes: ['Born December 2016; the first recorded killer whale infanticide victim (killed by T068 and T068A).'] },
+      T046B8: { notes: ['A new calf seen close to Raksha in March 2026; possibly her 8th.'] },
+    },
+  }),
+  biggs({
+    key: 'T46Cs', matriarch: 'T046C',
+    members: [
+      'T046C | Carmanah | F | 1994',
+      'T046C1 | Tsunami | M | 2006',
+      'T046C2 | Sam | F | 2009',
+      'T046C3 | Razor | ? | 2013',
+      'T046C4 | Hobi | ? | 2018',
+      'T046C5 | | ? | 2025',
+    ],
+    details: { T046C2: { behaviors: ['independent'], notes: ["Doesn't always travel with the T46Cs."] } },
+  }),
+  biggs({
+    key: 'T49As', matriarch: 'T049A',
+    members: [
+      'T049A | Nan | F | 1986',
+      'T049A1 | Noah | M | 2001',
+      'T049A2 | Jude | M | 2007',
+      'T049A3 | Nat | M | 2011',
+      'T049A4 | Neptune | M | 2014',
+      'T049A5 | Nebula | F | 2017',
+      'T049A6 | Charlie II | M | 2022',
+      'T049A7 | Nimbus | ? | 2026 | status=unconfirmed',
+    ],
+    details: {
+      T049A1: { behaviors: ['independent'], travelsWith: ['T049A2'] },
+      T049A2: { behaviors: ['independent'], travelsWith: ['T049A1'] },
+      T049A6: {
+        traits: ['Dramatic underbite.'],
+        behaviors: ['hunter', 'playful'],
+        fact: "Little T49A6 has a big underbite and a feisty attitude. Fans call him 'Charlie II' after T1 Charlie Chin, another underbite orca.",
+        notes: ['One of the most beloved calves in the Salish Sea; dives right into hunts.'],
+      },
+      T049A7: { notes: ['New calf seen with the T49As in March 2026, thought to be Nan\'s seventh.'] },
+    },
+  }),
+  biggs({
+    key: 'T49Bs', matriarch: 'T049B',
+    members: [
+      'T049B | Van | F | 1992',
+      'T049B2 | Skyler | ? | 2010',
+      'T049B3 | CharChar | ? | 2013',
+      'T049B4 | | ? | 2019',
+      'T049B5 | | ? | 2023',
+    ],
+    past: ['T049B1 | Voyageur | M | 2006-2013'],
+  }),
+  loner('T049C | Janet/Nielson | M | 1998'),
+  biggs({
+    key: 'T50s', matriarch: 'T050',
+    members: [
+      'T050 | Boulder | F | ~1980',
+      'T050B | Sita | F | 1999',
+      'T050B1 | Blakeslee | ? | 2012',
+      'T050B2 | | ? | 2020',
+      'T050B3 | | ? | 2025',
+      'T050D | Lyrical | ? | 2011',
+      'T050E | Grandmama | ? | 2013',
+    ],
+    notes: ['In May 2023 the T50s were seen attacking a gray whale calf off Cape Foulweather, Oregon.'],
+    details: { T050: { notes: ['Also catalogued as AL8.'] } },
+  }),
+  loner('T051 | Roswell/Loner | M | 1981'),
+  loner('T054 | Seaforth | M | 1972'),
+  biggs({
+    key: 'T55s', matriarch: 'T055',
+    members: ['T055 | | F | 1976', 'T055A | | M | 1989', 'T055B | | F | 1994', 'T055B1 | | F | 2021', 'T055C | | M | 2004'],
+    notes: ['Rare in Puget Sound; usually seen every spring in the northern Salish Sea and sometimes in the Strait of Juan de Fuca.'],
+  }),
+  biggs({
+    key: 'T59s', matriarch: 'T059',
+    members: [
+      'T059 | | F | 1970',
+      'T059A | | F | 1995',
+      'T059A1 | | F | 2006',
+      'T059A1A | | ? | 2023',
+      'T059A2 | | F | 2009',
+      'T059A3 | | ? | 2013',
+      'T059A4 | | ? | 2017',
+      'T059A5 | | ? | 2020',
+    ],
+    notes: ['T059 is also the mother of T060 Panthera (the T60s).'],
+  }),
+  biggs({
+    key: 'T60s', matriarch: 'T060', travelsWith: ['T2Bs'],
+    members: [
+      'T060 | Panthera | F | ~1980 | mom=T059',
+      'T060C | Yelnats | M | 2001',
+      'T060D | Onca | M | 2004',
+      'T060E | Lynx | M | 2008',
+      'T060F | Tigris | F | 2012',
+      'T060G | Uncia | F | 2019',
+    ],
+    past: ['T060A | | ? | <1996-?', 'T060B | Casper | ? | 1998-1999'],
+    notes: ['All named after big cats.'],
+    details: {
+      T060C: {
+        traits: ['Look-alike of T123A Stanley. Double-check before calling either one.'],
+        fact: "T60C is nicknamed 'Yelnats', which is Stanley backwards, because he's a dead ringer for T123A Stanley.",
+      },
+      T060D: { behaviors: ['independent'], travelsWith: ['T060E'], notes: ['He and T060E are locally called "The Brothers".'] },
+      T060E: { behaviors: ['independent'], travelsWith: ['T060D'], notes: ['He and T060D are locally called "The Brothers".'] },
+      T060B: { traits: ['Gray coloring; possibly Chediak-Higashi syndrome.'] },
+    },
+  }),
+  biggs({
+    key: 'T64As', matriarch: 'T064',
+    members: [
+      'T064 | Keku | F | ~1971',
+      'T064A | Minke | F | 1993',
+      'T064A3 | Sparrow/Sparrow Rose | ? | 2014',
+      'T064A4 | Nova | ? | 2018',
+      'T064A5 | | ? | 2021',
+    ],
+  }),
+  biggs({
+    key: 'T64Bs', matriarch: 'T064B',
+    members: [
+      'T064B | Ember/Amabilidad | F | 2002',
+      'T064B1 | Flame/Peaches | F | 2013',
+      'T064B1A | Spark | F | 2024',
+      'T064B2 | Pelosi | ? | 2019 | status=presumed-deceased',
+    ],
+    details: { T064B2: { notes: ['Last seen in 2023.'] } },
+  }),
+  biggs({
+    key: 'T65s', matriarch: 'T065', travelsWith: ['T65Bs'],
+    members: ['T065 | Whidbey II | F | <1968', 'T063 | Chainsaw | M | 1978'],
+    notes: ['T063 is presumed to be T065\'s son, or possibly her brother.'],
+    details: {
+      T063: {
+        traits: ['One of the most recognizable fins anywhere: tall, with a ragged, saw-toothed trailing edge.'],
+        travelsWith: ['T065', 'T65Bs'],
+        fact: "T63 'Chainsaw' is named for his ragged dorsal fin, one of the easiest fins in the Salish Sea to recognize.",
+      },
+    },
+  }),
+  biggs({
+    key: 'T65As', matriarch: 'T065A', travelsWith: ['T77s'],
+    members: [
+      'T065A | Artemis | F | 1986',
+      'T065A2 | Ooxjaa | M | 2004',
+      'T065A3 | Amir/Amira | M | 2007',
+      'T065A4 | Ellifrit | F | 2011',
+      'T065A5 | Indy/Elsie | M | 2014',
+      'T065A6 | Callisto | F | 2018',
+    ],
+    past: ['T065A1 | | ? | 2001-2008'],
+    details: {
+      T065A: { fact: 'In 2021 a group of Southern Residents was seen chasing off the T65As and T65Bs, a very rare run-in between the two orca types.' },
+      T065A3: { notes: ['Thought to be female (Amira) until confirmed male; now usually called Amir.'] },
+      T065A5: {
+        behaviors: ['independent', 'solo'],
+        fact: "T65A5 was first named Elsie. Once he was confirmed as a very independent male, people started calling him 'Indy'.",
+        notes: ['Often travels away from his family; the Salish Sea Community Hub tracks his adventures.'],
+      },
+    },
+  }),
+  biggs({
+    key: 'T65Bs', matriarch: 'T065B', travelsWith: ['T65s'],
+    members: [
+      'T065B | Chunk | F | 1993',
+      'T065B1 | Birdsall | M | 2011',
+      'T065B2 | Nettle/Corvis | M | 2019',
+      'T065B3 | Rook | M | 2023',
+    ],
+  }),
+  biggs({
+    key: 'T68s', matriarch: 'T068',
+    members: ['T068 | Yakataga | F | <1970', 'T068A | Ken | M | 1984'],
+    past: ['T068D | | ? | 1997-1997'],
+    details: {
+      T068: { behaviors: ['hunter'], notes: ['With her son T068A, the first killer whales ever recorded killing a newborn of their own kind (T046B5, 2016).'] },
+      T068A: {
+        behaviors: ['hunter'],
+        travelsWith: ['T068'],
+        notes: ['Killed newborn T046B5 with his mother in 2016.', 'In June 2026 he was seen carrying a very young dead calf in south Puget Sound.'],
+      },
+    },
+  }),
+  biggs({
+    key: 'T68Bs', matriarch: 'T068B',
+    members: [
+      'T068B | Phylly | F | 1987',
+      'T068B1 | Obsidian | F | 2001',
+      'T068B1A | Fern | ? | 2013',
+      'T068B1D | | ? | 2025',
+      'T068B2 | Quartz | F | 2004',
+      'T068B3 | Wilder | M | 2010',
+      'T068B4 | Chiak | ? | 2014',
+      'T068B5 | Venture | ? | 2019',
+    ],
+    past: ['T068B1B | | ? | 2016-2017', 'T068B1C | | ? | 2019-2019'],
+    details: { T068B2: { behaviors: ['independent'] } },
+  }),
+  biggs({
+    key: 'T68Cs', matriarch: 'T068C',
+    members: [
+      'T068C | Bazan | F | 1992',
+      'T068C1 | Sila | F | 2007',
+      'T068C3 | Jacobsen | F | 2012',
+      'T068C3A | | ? | 2024',
+      'T068C4 | Rich | ? | 2014',
+      'T068C6 | | ? | 2023',
+    ],
+    past: ['T068C5 | | ? | 2020-2024', 'T068C1A | | ? | 2024-2024', 'T068C2 | Casper | ? | 2009-2012'],
+    notes: ['Spent over a month straight in Hood Canal in fall 2021.'],
+    details: {
+      T068C1: { behaviors: ['stranded'], notes: ['Live-stranded in Klakas Bay, Alaska in 2013 for four hours until people and the tide freed her.'] },
+      T068C3A: { notes: ['First seen in Ketchikan, Alaska on Oct 4, 2024.'] },
+      T068C2: { traits: ['Looked white, possibly from a layer of dead skin.'] },
+    },
+  }),
+  biggs({
+    key: 'T69s', matriarch: 'T069',
+    members: ['T069 | Komox | F | ~1974', 'T069C | Kye | M | 1995', 'T069E | Kodiak | M | 2004', 'T069F | Kin | M | 2010'],
+    past: ['T069B | | ? | 1992-1992'],
+  }),
+  biggs({
+    key: 'T69As', matriarch: 'T069A',
+    members: [
+      'T069A | Kitimat | F | 1989',
+      'T069A2 | Hartley | M | 2006',
+      'T069A3 | Kʷiisahii | ? | 2011',
+      'T069A4 | Našuk | ? | 2016',
+      'T069A6 | | ? | 2023',
+    ],
+    past: ['T069A1 | | ? | -?', 'T069A5 | Kismet | ? | 2018-?'],
+    details: {
+      T069A2: {
+        behaviors: ['stranded'],
+        fact: 'In 2015 T69A2 was stranded on the rocks near Hartley Bay, BC for about nine hours. He survived and got his nickname, Hartley.',
+        notes: ['Live-stranded near Hartley Bay, BC in July 2015 for about nine hours until the tide came back.'],
+      },
+    },
+  }),
+  biggs({
+    key: 'T69Ds', matriarch: 'T069D',
+    members: ['T069D | | F | 2001', 'T069D1 | | M | 2013', 'T069D2 | | ? | 2016', 'T069D3 | | ? | 2020', 'T069D4 | | ? | 2024'],
+  }),
+  loner('T070 | | M | ~1970'),
+  biggs({
+    key: 'T71s', matriarch: 'T071',
+    members: [
+      'T071 | Bonkers | F | ~1980',
+      'T071B | Hood | F | 2000',
+      'T071B1 | Zengo | F | 2013',
+      'T071B2 | Tasli | ? | 2018',
+      'T071C | Jared | M | 2007',
+      'T071D | Heise | M | 2011',
+      'T071E | Sutton | ? | 2017',
+    ],
+    past: ['T071A | Hopkins | F | 1995-2010', 'T071A1 | | ? | -?'],
+    notes: ['The T71Bs often travel apart from the rest.'],
+    details: {
+      T071B: { behaviors: ['independent'] },
+      T071B2: { traits: ['Missing the left pectoral fin (noticed May 2023).'] },
+    },
+  }),
+  loner('T072 | Young/Captain Hook | M | ~1974'),
+  biggs({
+    key: 'T73s', matriarch: 'T073',
+    members: ['T073 | Doris | F | ~1969', 'T074 | Andy Bigg | M | 1979', 'T073D | Steve | M | 2005'],
+    notes: ['Doris\'s daughters lead the T73As and T73Cs; her son T073B travels alone.'],
+    details: { T073: { traits: ['Picked up a new nick in 2024.'], notes: ['Possibly the daughter of T079 Gypsy II.'] } },
+  }),
+  biggs({
+    key: 'T73As', matriarch: 'T073A',
+    members: ['T073A | Greg | F | 1987', 'T073A1 | Paws | M | 2005', 'T073A2 | Trites | ? | 2010', 'T073A3 | Jessica | ? | 2015'],
+  }),
+  loner('T073B | Blue/Kwenis | M | 1991'),
+  biggs({
+    key: 'T73Cs', matriarch: 'T073C',
+    members: ['T073C | Vicky | F | 1998', 'T073C1 | Guba | ? | 2012', 'T073C2 | | ? | 2021'],
+  }),
+  biggs({
+    key: 'T75s', matriarch: 'T075',
+    members: [
+      'T075 | Kidney | F | <1971',
+      'T075A | Stone | M | 1991',
+      'T075B | Pebbles | F | 1994',
+      'T075B2 | Jasper/Fifi | F | 2015',
+      'T075B3 | Rubble/Kasnikyu | M | 2017',
+      'T075B4 | Petra | F | 2021',
+      'T075B5 | | F | 2025 | status=presumed-deceased',
+      'T075C | Bam-Bam | F | 1998',
+      'T075C3 | Flint | ? | 2021',
+      'T075C4 | Slate | ? | 2023 | status=presumed-deceased',
+    ],
+    past: [
+      'T078 | | F | 1986-1998 | mom=T075',
+      'T078A | | ? | 1998-1998 | mom=T078',
+      'T075B1 | Scars | ? | 2007-2013',
+      'T075C1 | Carlos | ? | 2017-2021',
+      'T075C2 | Gavin | ? | 2019-2021',
+    ],
+    notes: [
+      'The Flintstones family! Pebbles, Bam-Bam, Rubble, Flint, Slate...',
+      'T075 and T075A often travel apart from the rest.',
+      'A calf seen with the T75Bs in August 2023 may have been T075B2\'s at only 8 years old; it survived about a month.',
+    ],
+    details: {
+      T075: { travelsWith: ['T075A'], notes: ['Also the mother of T077 Asja.'] },
+      T075A: { travelsWith: ['T075'] },
+      T075B5: { notes: ['Not seen since fall 2025.'] },
+      T075C4: { notes: ['Not seen since July 2025.'] },
+      T075B: { fact: 'The T75s are the Flintstones: Pebbles, Bam-Bam, Rubble, Flint and Slate!' },
+    },
+  }),
+  biggs({
+    key: 'T77s', matriarch: 'T077', travelsWith: ['T65As'],
+    members: [
+      'T077 | Asja | F | ~1981 | mom=T075',
+      'T077C | Neftali | M | 2006',
+      'T077D | Alcyon | F | 2009',
+      'T077E | Misneach | ? | 2016',
+    ],
+    past: ['T077B | The Church | M | 2000-2021'],
+  }),
+  loner('T077A | Saulitis | M | 1996'),
+  loner('T011A | Rainy | M | 1978', { T011A: { behaviors: ['solo'], travelsWith: ['T077A', 'T100B'], notes: ['Often travels with T077A or the T100Bs. His mother T011 Wakana lived 1964-2019.'] } }),
+  biggs({
+    key: 'T85s', matriarch: 'T085',
+    members: ['T085 | Eve | F | ~1977', 'T085B | Alison/Ali | M | 1995', 'T085D | Findlay Farenorth | ? | 2014'],
+    past: ['T085A | Zoe | M | 1992-?', 'T085C | Jasmine | ? | 2005-?'],
+  }),
+  biggs({
+    key: 'T86As', matriarch: 'T086A',
+    members: [
+      'T086A | Eider | F | 1988',
+      'T086A1 | Nahanni | F | 2001',
+      'T086A1B | Denali | M | 2023',
+      'T086A3 | Tyndall | F | 2011',
+      'T086A3A | Tenakee | ? | 2024 | status=missing',
+      'T086A4 | Akia | F | 2016',
+      'T086A5 | Siku | M | 2024',
+    ],
+    past: ['T086A2 | | ? | 2005-2008', 'T086A1A | | ? | 2019-2019'],
+    details: { T086A3A: { notes: ['Not documented since fall 2025.'] } },
+  }),
+  loner('T087 | Harbeson | M | ~1962 | mom=T088', {
+    T087: {
+      behaviors: ['solo', 'hunter'],
+      travelsWith: ['T90s'],
+      fact: 'T87 is one of the oldest Bigg\'s males around, born about 1962, and he often tags along with his sister T90.',
+      notes: ['Often travels with the T90s (T090 Eagle is his sister).', 'In 2010 he was part of a group that attacked gray whale Patch in Saratoga Passage; Patch rolled belly-up until they gave up.'],
+    },
+  }),
+  biggs({
+    key: 'T90s', matriarch: 'T090', travelsWith: ['T087'],
+    members: ['T090 | Eagle | F | 1980 | mom=T088', 'T090B | Piglet | M | 2006', 'T090C | Tigger | F | 2010', 'T090D | Kanga | F | 2017'],
+    past: ['T090A | | ? | -?'],
+    notes: ['Named after Winnie-the-Pooh characters.'],
+    details: { T090B: { fact: "The T90s are named after Winnie-the-Pooh: Piglet, Tigger and Kanga!" } },
+  }),
+  loner('T093 | Joanna | M | ~1963', { T093: { behaviors: ['solo'], travelsWith: ['T097'] } }),
+  loner('T097 | Gull | M | 1980', { T097: { behaviors: ['solo'], travelsWith: ['T093'], notes: ['Often travels with T093.'] } }),
+  biggs({
+    key: 'T99s', matriarch: 'T099',
+    members: [
+      'T099 | Bella | F | ~1984 | mom=T036',
+      'T099B | Holly | F | 2007',
+      'T099C | Barakat | M | 2009',
+      'T099D | Puck | M | 2015',
+      'T099E | Qwiin qwiin oo quii la | F | 2021',
+    ],
+    past: ['T099A | Kirk | ? | 2003-2012', 'T099B1 | | ? | 2024-2024'],
+    notes: ['Bella and T137 Loon are sisters, both daughters of T036 Flapjack. Guide has left fin/saddle and right eye patch photos.'],
+    details: {
+      T099: { notes: ['Mother is thought to be T036 Flapjack.'] },
+      T099B: { behaviors: ['independent'], notes: ['Seen with a calf (T099B1) in October 2024; it was not seen after late 2024, and since then she often travels apart from the family.'] },
+    },
+  }),
+  biggs({
+    key: 'T100s', matriarch: 'T100',
+    members: [
+      'T100 | Hutchins | F | ~1979 | mom=T101',
+      'T100B | Freya | F | 1997',
+      'T100B1 | Seidr | M | 2010',
+      'T100B3 | Selkie | F | 2024',
+      'T100C | Laurel | M | 2002',
+      'T100E | Tharaya | F | 2009',
+      'T100F | Estrella | M | 2014',
+    ],
+    past: ['T100A | | ? | <1996-?', 'T100D | | ? | 2006-2009', 'T100B2 | Potnia | ? | 2016-2017'],
+    notes: ['The T100Bs often travel apart from the rest. T100 is presumed to be T101 Reef\'s daughter.'],
+    details: { T100B: { behaviors: ['independent'] } },
+  }),
+  biggs({
+    key: 'T101s', matriarch: 'T101',
+    members: ['T101 | Reef | F | ~1969', 'T101A | Rush | M | 1993', 'T101B | Lagoon | M | 1997'],
+    past: ['T102 | Beardslee | M | 1984-2020 | mom=T101', 'T101C | | M | 1999-2008'],
+  }),
+  biggs({
+    key: 'T109s', matriarch: 'T109',
+    members: [
+      'T109 | Big Momma/Noyes | F | <1977',
+      'T109D | Elvin | F | 2007',
+      'T109D1 | Tazzie | ? | 2018',
+      'T109D2 | | ? | 2021',
+      'T109E | Yoda | M | 2013',
+    ],
+    notes: ['A very prolific family: see also the T109As, T109Bs and T109Cs.'],
+  }),
+  biggs({
+    key: 'T109As', matriarch: 'T109A',
+    members: [
+      'T109A | Frio/Runaway | F | 1990',
+      'T109A2 | Fuser | F | 2005',
+      'T109A2A | Seekah | M | 2016',
+      'T109A2B | Macoah | ? | 2018',
+      'T109A2C | | F | 2021',
+      'T109A2D | Cordova | M | 2023',
+      'T109A3A | Kʷiisaḥiʔis/Brave Little Hunter | F | 2022',
+      'T109A4 | Garrett | M | 2012',
+      'T109A5 | Argyle | ? | 2014',
+      'T109A6 | Riley | F | 2018',
+      'T109A7 | Wieland | M | 2021',
+      'T109A8 | Weiss | ? | 2025',
+    ],
+    past: ['T109A3 | Spong | F | 2009-2024', 'T109A1 | | ? | -?'],
+    notes: ['T012A also travels with the T109As.'],
+    details: {
+      T109A3: { notes: ['Trapped with her daughter in a tidal lagoon on north Vancouver Island in spring 2024; she died when the tide went out.'] },
+      T109A3A: {
+        behaviors: ['stranded'],
+        fact: "After her mom died in 2024, little T109A3A spent a month alone in a tidal lagoon before being coaxed out. Her name means 'Brave Little Hunter'.",
+        notes: ['Stayed in the lagoon about a month until coaxed out at high tide; seen a few times since, hopefully finding family.'],
+      },
+    },
+  }),
+  biggs({
+    key: 'T109Bs', matriarch: 'T109B',
+    members: ['T109B | Sem | F | 1996', 'T109B3 | | F | 2013', 'T109B4 | | ? | 2015', 'T109B5 | | ? | 2018', 'T109B6 | | ? | 2024'],
+    past: ['T109B1 | | ? | -?', 'T109B2 | | ? | -?'],
+  }),
+  biggs({
+    key: 'T109Cs', matriarch: 'T109C',
+    members: ['T109C | Boca | F | 2002', 'T109C1 | | M | 2012', 'T109C2 | | ? | 2017', 'T109C3 | | ? | 2022'],
+  }),
+  biggs({
+    key: 'T117s', matriarch: 'T117',
+    members: [
+      'T117 | Hecate | F | ~1976',
+      'T120 | Nox | M | 1986',
+      'T117A | Nighthawk | M | 1992',
+      'T117B | Nyx | F | 2005',
+      'T117B1 | Noctis | ? | 2023',
+    ],
+    notes: ['Night-themed names: Nox, Nighthawk, Nyx, Noctis.'],
+  }),
+  biggs({
+    key: 'T121As', matriarch: 'T121A',
+    members: ['T121A | | F | 1998', 'T121A2 | | ? | 2018', 'T121A3 | | ? | 2024'],
+    past: ['T121A1 | | ? | 2015-2015'],
+  }),
+  biggs({
+    key: 'T123s', matriarch: 'T123',
+    members: [
+      'T123 | Sidney | F | 1985 | mom=T046',
+      'T123A | Stanley | M | 2000',
+      'T123C | Lucky | F | 2012',
+      'T123D | Darcy | F | 2018',
+    ],
+    past: ['T123B | Thrasher | ? | 2009-2011'],
+    notes: ['A Puget Sound favorite. The guide has a photo of T123 breaching.'],
+    details: {
+      T123: {
+        behaviors: ['stranded', 'breacher'],
+        fact: "In 2011 T123 Sidney and her son were stranded on a BC sandbar. She was pregnant at the time, and that calf was born the next year and named 'Lucky'.",
+        notes: ['Live-stranded on a sandbar near Glenn Island, BC in July 2011 with T123A; T123C Lucky was born in late 2012.'],
+      },
+      T123A: { behaviors: ['stranded'], traits: ['Look-alike of T060C Yelnats. Double-check before calling either one.'] },
+      T123C: { notes: ['Her mother was pregnant with her during the 2011 stranding, hence "Lucky".'] },
+    },
+  }),
+  biggs({
+    key: 'T124As', matriarch: 'T124A',
+    members: ['T124A | Kittiwake | F | 1984', 'T124A6 | Kasuun | M | 2016', 'T124A7 | Kite | F | 2021'],
+    past: [
+      'T124A3 | Wasini | F | 2006-2020',
+      'T124A3A | | M | 2019-2021',
+      'T124A5 | | ? | 2014-2015',
+      'T124B | | F | 1988-2008 | mom=T124',
+      'T124E | Murk | M | 1999-2021 | mom=T124',
+    ],
+    notes: ['T124 Myrtle was the mother of T124A Kittiwake, T124B, T124C Cooper, T124D Field and T124E Murk.'],
+    details: { T124A3: { notes: ['Found in Tenakee Springs, Alaska in 2020.'] } },
+  }),
+  biggs({
+    key: 'T124A1s', matriarch: 'T124A1',
+    members: ['T124A1 | Bonapartes | F | 1996', 'T124A1A | Sabine | F | 2024'],
+    details: {
+      T124A1: { behaviors: ['independent'], notes: ['Daughter of Kittiwake; travels on her own often enough to be listed separately.'] },
+      T124A1A: { travelsWith: ['T124A4s'], notes: ['First seen beside T124A1 but now more often with T124A4, so she may really be T124A4\'s second calf (per Bay Cetology).'] },
+    },
+  }),
+  biggs({
+    key: 'T124A2s', matriarch: 'T124A2',
+    members: ['T124A2 | Elkugu | F | 2001', 'T124A2A | Agafia | M | 2013', 'T124A2B | Litton | F | 2016'],
+  }),
+  biggs({
+    key: 'T124A4s', matriarch: 'T124A4',
+    members: ['T124A4 | Sabio | F | 2010', 'T124A4A | Strix | F | 2021'],
+  }),
+  loner('T124C | Cooper | M | 1992', { T124C: { behaviors: ['solo'], notes: ['Also catalogued as AL18.'] } }),
+  biggs({
+    key: 'T124Ds', matriarch: 'T124D',
+    members: ['T124D | Field | F | 1996', 'T124D1 | Salish II | ? | 2014', 'T124D3 | Lupine | F | 2021', 'T124D4 | Dune | ? | 2024'],
+    past: ['T124D2 | Seretse | ? | 2017-2021'],
+  }),
+  loner('T125A | Jetsam | M | ~1998', {
+    T125A: { behaviors: ['solo'], travelsWith: ['T128'], fact: "T125A 'Jetsam' and T128 'Flotsam' are presumed brothers who roam together.", notes: ['Usually seen with his presumed brother T128 Flotsam.'] },
+  }),
+  loner('T128 | Flotsam | M | ~1988', {
+    T128: { behaviors: ['solo'], travelsWith: ['T125A'], notes: ['Usually seen with his presumed brother T125A Jetsam.'] },
+  }),
+  biggs({
+    key: 'T137s', matriarch: 'T137', travelsWith: ['T36s'],
+    members: [
+      'T137 | Loon | F | 1983 | mom=T036',
+      'T137A | Jack | M | 2002',
+      'T137B | Tempest | F | 2006',
+      'T137D | Wright | F | 2012',
+    ],
+    past: ['T137C | | ? | 2010-2010'],
+    notes: [
+      'Loon and T099 Bella are sisters, both thought to be daughters of T036 Flapjack.',
+      'The T137s often take a summer break from the Salish Sea and usually return by September (OBI, 2026).',
+    ],
+    details: {
+      T137: { notes: ['Thought to be the daughter of T036 Flapjack.'] },
+      T137A: {
+        traits: [
+          'Tall, adult-male dorsal fin.',
+          'Scar on his tail stock (peduncle) from a major 2019 injury, probably a sea lion bite. He made a full recovery.',
+        ],
+        behaviors: ['solo', 'independent', 'breacher', 'boat-showoff'],
+        travelsWith: ['T36s', 'T046B1', 'T65Bs', 'T77s', 'T063', 'T065'],
+        fact: "T137A 'Jack' is a roving bachelor who loves an audience. He's famous for breach after breach right next to whale-watch boats!",
+        notes: [
+          'A roving adult male who often splits from his mother T137 Loon and travels alone or with other families: T36 and the T36Bs (grandma, aunt, cousins), the T46B1s, T65Bs and T77s.',
+          'Left his family for a while in 2023 ("Jack\'s Summer Camp"); in 2026 he had his longest documented stretch away from his mother (OBI).',
+          'Known for "breach fests". On June 1, 2025 an Anacortes boat found him alone near Bellingham Channel and he breached again and again off their port side before leading them to his family.',
+          'Seen in the Strait of Georgia in August 2026 after nearly a month on his own, and with T063 Chainsaw and T065 near Halibut Bank in September 2026.',
+        ],
+      },
+    },
+  }),
+  biggs({
+    key: 'T146s', matriarch: 'T146',
+    members: [
+      'T146 | Oamaru | F | 1987 | mom=T028',
+      'T146A | Oma | F | 1999',
+      'T146A1 | | M | 2018',
+      'T146A2 | | ? | 2023',
+      'T146B | Chiloe | M | 2002',
+      'T146C | Svaha | F | 2004',
+      'T146C1 | | ? | 2019',
+      'T146D | Leah | F | 2008',
+    ],
+    past: ['T146E | Basho | ? | 2011-2020'],
+    details: {
+      T146B: { behaviors: ['independent'] },
+      T146C: { behaviors: ['independent'] },
+      T146D: { behaviors: ['stranded'], notes: ['Stranded on rocks on Prince of Wales Island, Alaska in 2021 and swam free six hours later when the tide came in.'] },
+    },
+  }),
+  biggs({
+    key: 'T167s', matriarch: 'T167',
+    members: [
+      'T167 | Walpole | F | 1992 | mom=T166',
+      'T167A | Doniol | M | 2010',
+      'T167B | Valcroze | ? | 2015',
+      'T167C | | F | 2020',
+      'T167D | | ? | 2026',
+    ],
+    notes: ['Mostly in southeast Alaska; rare visitors to the Salish Sea.'],
+  }),
+  biggs({
+    key: 'T170',
+    members: [],
+    past: ['T170 | Capilano/Shredder | M | 1974-2024'],
+  }),
+  loner('T172 | Katmai | F | ~1989', { T172: { behaviors: ['solo'], notes: ['A rare lone female.'] } }, { notes: ['A lone female.'] }),
+  biggs({
+    key: 'T419s', matriarch: 'T419',
+    members: ['T419 | | F |', 'T420 | | M | ~2012 | mom=T419', 'T421 | | M | ~2021 | mom=T419'],
+    notes: [
+      'Unknown in the Salish Sea until they showed up in Vancouver in March 2026. Emma Luck matched them to a trio seen in Anchorage a year earlier.',
+      'They carry cookie-cutter shark scars, then surprised everyone by staying in Puget Sound through March and April and mingling with local families.',
+    ],
+    details: {
+      T419: { traits: ['Cookie-cutter shark bite scars.'] },
+      T420: { traits: ['Cookie-cutter shark bite scars.'] },
+      T421: { traits: ['Cookie-cutter shark bite scars.'] },
+    },
+  }),
+];

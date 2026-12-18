@@ -6,7 +6,8 @@ import { BOAT_LAYOUT, SPOTS, findTiles, layoutToTileData } from '../data/boatLay
 import { routePosition } from '../data/geo';
 import { QUESTIONS, type PassengerQuestion } from '../data/questions';
 import { PUNS, SAM_COMEBACKS } from '../data/puns';
-import { SPECIES_LABEL, whalesBySpecies, type Species, type WhaleProfile } from '../data/whales';
+import { SPECIES_LABEL, getWhale, whalesBySpecies, type Species, type WhaleProfile } from '../data/whales';
+import { travelCompanions } from '../data/catalog';
 import { GameState } from '../state/GameState';
 import type { UIScene } from './UIScene';
 
@@ -52,6 +53,8 @@ interface Encounter {
   sprites: Phaser.GameObjects.Sprite[];
   endsAt: number; // game minute
   photographed: boolean;
+  /** Repeating breach show for whales tagged 'breacher' in the catalog. */
+  breachTimer?: Phaser.Time.TimerEvent;
 }
 
 export class BoatScene extends Phaser.Scene {
@@ -506,30 +509,42 @@ export class BoatScene extends Phaser.Scene {
     this.startEncounter(species, side);
   }
 
-  private startEncounter(species: Species, side: 'port' | 'starboard') {
-    const catalog = whalesBySpecies(species);
-    const whale = catalog.length ? Phaser.Utils.Array.GetRandom(catalog) : undefined;
+  /** `whaleId` forces a specific roster whale (dev console / verify). */
+  private startEncounter(species: Species, side: 'port' | 'starboard', whaleId?: string) {
+    const roster = whalesBySpecies(species);
+    const whale = whaleId ? getWhale(whaleId) : roster.length ? Phaser.Utils.Array.GetRandom(roster) : undefined;
+    if (whale) species = whale.species;
     const tex = species === 'humpback' || species === 'gray' || species === 'minke' ? 'humpback' : 'orca';
-    const count = tex === 'orca' ? Phaser.Math.Between(2, 5) : Phaser.Math.Between(1, 2);
+    // Real family groups from the catalog: a lone male shows up alone, a matriline together.
+    // Big Resident groups are capped so the rail isn't a wall of fins.
+    const count = whale
+      ? Phaser.Math.Clamp(1 + travelCompanions(whale.catalog.id).length, 1, 6)
+      : tex === 'orca' ? Phaser.Math.Between(2, 5) : Phaser.Math.Between(1, 2);
     // Close enough to be on-screen when Sam is at the rail (camera shows ~90px around her).
     const baseY = side === 'port' ? -32 * K : this.boatH + 32 * K;
 
     this.tweens.add({ targets: this, seaSpeed: IDLE_SPEED, duration: 2000 });
     const sprites: Phaser.GameObjects.Sprite[] = [];
     for (let i = 0; i < count; i++) {
-      const s = this.add.sprite((160 + i * 80 + Phaser.Math.Between(-20, 20)) * K, baseY + Phaser.Math.Between(-10, 10) * K, tex).setDepth(-50).setAlpha(0.2);
-      // Surface & dive cycle, with a blow each time they come up.
-      this.tweens.add({
-        targets: s, alpha: 1, duration: 900, hold: 1500, yoyo: true, repeat: -1, repeatDelay: Phaser.Math.Between(1500, 4000),
-        delay: i * 700,
-        onRepeat: () => this.puffAt(s.x + 14 * K, s.y - 4 * K),
-        onStart: () => this.puffAt(s.x + 14 * K, s.y - 4 * K),
-      });
+      // Spread along the rail, centered on Sam so a lone whale (or the lead whale) is in view.
+      const x = Phaser.Math.Clamp(this.sam.x, 80 * K, this.boatW - 80 * K) + ((i - (count - 1) / 2) * 80 + Phaser.Math.Between(-20, 20)) * K;
+      const s = this.add.sprite(x, baseY + Phaser.Math.Between(-10, 10) * K, tex).setDepth(-50).setAlpha(0.2);
+      this.surfaceCycle(s, i * 700);
       sprites.push(s);
     }
     this.encounter = { species, whale, side, sprites, endsAt: GameState.minutes + 30, photographed: false };
     this.guests.forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 2 * K, yoyo: true, duration: 150, repeat: 3 }));
+    if (whale && count === 1 && tex === 'orca' && whale.sex === 'M') this.ui.toast('Just one tall fin. A lone male!');
     this.ui.toast(whale ? `Go to the ${side} rail and grab your camera! 📷` : `${SPECIES_LABEL[species]}! Enjoy the view.`);
+    const behaviors = whale?.catalog.behaviors ?? [];
+    if (behaviors.includes('breacher')) {
+      // Show-offs (Jack!) breach again and again right by the boat; others just once.
+      const showoff = behaviors.includes('boat-showoff');
+      this.encounter.breachTimer = this.time.addEvent({
+        delay: showoff ? 5000 : 9000, startAt: showoff ? 2500 : 0, repeat: showoff ? -1 : 0,
+        callback: () => this.breach(sprites[0], showoff),
+      });
+    }
     GameState.log.push(`Encounter: ${SPECIES_LABEL[species]}`);
   }
 
@@ -538,9 +553,55 @@ export class BoatScene extends Phaser.Scene {
     this.tweens.add({ targets: p, y: y - 10 * K, alpha: 0, scale: 1.6, duration: 900, onComplete: () => p.destroy() });
   }
 
+  /** Surface & dive cycle, with a blow each time the whale comes up. */
+  private surfaceCycle(s: Phaser.GameObjects.Sprite, delay: number) {
+    this.tweens.add({
+      targets: s, alpha: 1, duration: 900, hold: 1500, yoyo: true, repeat: -1, repeatDelay: Phaser.Math.Between(1500, 4000),
+      delay,
+      onRepeat: () => this.puffAt(s.x + 14 * K, s.y - 4 * K),
+      onStart: () => this.puffAt(s.x + 14 * K, s.y - 4 * K),
+    });
+  }
+
+  /** A whale launches out of the water: it surges up big, then crashes down in a ring of spray. */
+  private breach(s: Phaser.GameObjects.Sprite, showoff: boolean) {
+    if (!s.active) return;
+    this.tweens.killTweensOf(s);
+    s.setAlpha(1);
+    const y0 = s.y;
+    this.tweens.add({
+      targets: s, scale: 1.5, y: y0 - 6 * K, duration: 450, yoyo: true, ease: 'Quad.easeOut',
+      onComplete: () => {
+        s.setScale(1).setY(y0);
+        this.splashAt(s.x, s.y);
+        this.tweens.add({ targets: s, alpha: 0.2, duration: 1200, delay: 400, onComplete: () => s.active && this.surfaceCycle(s, 1500) });
+      },
+    });
+    GameState.addHappiness(showoff ? 2 : 4);
+    this.guests.forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 3 * K, yoyo: true, duration: 120, repeat: 2 }));
+    this.ui.toast(Phaser.Utils.Array.GetRandom(
+      showoff
+        ? ['BREACH! Right off the rail!', 'He did it AGAIN!', 'Another breach! The whole boat is screaming.', 'Is he... showing off for us?']
+        : ['BREACH!', 'Whoa, a full breach!'],
+    ));
+  }
+
+  private splashAt(x: number, y: number) {
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      const d = this.add.rectangle(x, y, 3 * K, 3 * K, 0xffffff).setDepth(-30);
+      this.tweens.add({
+        targets: d, x: x + Math.cos(a) * 26 * K, y: y + Math.sin(a) * 12 * K - 6 * K, alpha: 0,
+        duration: 700 + (i % 3) * 150, ease: 'Quad.easeOut', onComplete: () => d.destroy(),
+      });
+    }
+    this.puffAt(x, y);
+  }
+
   private endEncounter() {
     const e = this.encounter!;
     this.encounter = null;
+    e.breachTimer?.remove();
     e.sprites.forEach((s) => this.tweens.add({ targets: s, alpha: 0, duration: 1500, onComplete: () => s.destroy() }));
     this.tweens.add({ targets: this, seaSpeed: CRUISE_SPEED, duration: 3000 });
     this.ui.toast('The whales head off on a long dive. Back up to speed!');
