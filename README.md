@@ -26,6 +26,16 @@ npm run build    # type-check + production build into dist/
 npm run preview  # serve the production build locally
 ```
 
+## Deploying
+
+Every push to `main` builds the game and publishes it to GitHub Pages
+(`.github/workflows/deploy.yml`) at
+**https://quinn1652.github.io/whale-watcher/**. Watch progress in the repo's
+**Actions** tab; a deploy takes about a minute.
+
+One-time setup (already done if the site is live): repo **Settings → Pages →
+Source: GitHub Actions**.
+
 ## How to play
 
 | Action | Keys |
