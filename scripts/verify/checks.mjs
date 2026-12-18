@@ -161,3 +161,33 @@ export async function map(browser, base) {
   check(await page.evaluate(`!window.__game.scene.isActive('Chart') && !window.__game.scene.isPaused('Boat')`), '[M] closes the chart and resumes the boat');
   await page.close();
 }
+
+/** Dialog choices that wrap onto several lines must not overlap each other or spill out of the box. */
+export async function dialog(browser, base) {
+  const page = await openPage(browser, base, '?scene=Boat');
+  await sleep(1500);
+  const r = await page.evaluate(() => {
+    const ui = window.__game.scene.getScene('UI');
+    const before = new Set(ui.children.list);
+    ui.dialog(
+      [{ speaker: 'Influencer filming a reel', text: 'When do they turn the whales on?' }],
+      [
+        "They're wild animals — we never know exactly when they'll surface. That's the magic!",
+        'Right after the commercial break.',
+        'A deliberately very long third answer that keeps going and going so it wraps onto more than one line in the dialog box.',
+      ],
+    );
+    const texts = ui.children.list.filter((o) => !before.has(o) && o.type === 'Text');
+    const choices = texts.filter((t) => t.style.fontSize === '11px' && t.text !== '▶');
+    const boxes = choices.map((t) => ({ top: t.y, bottom: t.y + t.height, lines: t.height > 20 }));
+    const overlaps = boxes.slice(1).filter((b, i) => b.top < boxes[i].bottom).length;
+    return { n: choices.length, overlaps, wrapped: boxes.filter((b) => b.lines).length, lastBottom: Math.max(...boxes.map((b) => b.bottom)) };
+  });
+  check(r.n === 3, `dialog shows all 3 choices (${r.n})`);
+  check(r.wrapped >= 1, `test covers wrapped choices (${r.wrapped} wrap)`);
+  check(r.overlaps === 0, `wrapped choices don't overlap (${r.overlaps} overlaps)`);
+  check(r.lastBottom <= 540 - 14, `choices stay inside the dialog box (last bottom ${Math.round(r.lastBottom)})`);
+  await sleep(300);
+  await shot(page, 'dialog-wrapped-choices');
+  await page.close();
+}

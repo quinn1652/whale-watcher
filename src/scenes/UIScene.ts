@@ -169,7 +169,12 @@ export class UIScene extends Phaser.Scene {
       let i = 0;
       let choiceIdx = 0;
       let choiceTexts: Phaser.GameObjects.Text[] = [];
+      const cursor = this.add.text(60, 0, '▶', { ...TEXT.body, fontSize: '11px', color: '#f2b134' }).setVisible(false);
+      objs.push(cursor);
       const openedAt = this.time.now;
+      // Click the box (outside choices) to advance.
+      const hit = this.add.zone(20, boxY, width - 40, 160).setOrigin(0).setInteractive();
+      objs.push(hit);
 
       const close = (result: number) => {
         this.input.keyboard!.off('keydown', onKey);
@@ -180,7 +185,10 @@ export class UIScene extends Phaser.Scene {
       };
 
       const renderChoices = () => {
-        choiceTexts.forEach((t, j) => t.setText(`${j === choiceIdx ? '▶' : ' '} ${choices![j]}`).setColor(j === choiceIdx ? '#f2b134' : '#ffffff'));
+        // the ▶ sits in its own column so wrapped lines stay indented under the text
+        choiceTexts.forEach((t, j) => t.setText(choices![j]).setColor(j === choiceIdx ? '#f2b134' : '#ffffff'));
+        const sel = choiceTexts[choiceIdx];
+        if (sel) cursor.setPosition(60, sel.y).setVisible(true);
       };
 
       const showLine = () => {
@@ -192,12 +200,28 @@ export class UIScene extends Phaser.Scene {
           body.setFontSize(12);
           choiceTexts = choices.map((_, j) =>
             this.add
-              .text(60, boxY + 82 + j * 20, '', { ...TEXT.body, fontSize: '11px', wordWrap: { width: width - 130 } })
+              .text(80, 0, '', { ...TEXT.body, fontSize: '11px', lineSpacing: 6, wordWrap: { width: width - 150 } })
               .setInteractive({ useHandCursor: true })
               .on('pointerover', () => { choiceIdx = j; renderChoices(); })
               .on('pointerdown', () => close(j)),
           );
           renderChoices();
+          // Stack choices by their real (wrapped) height, starting below the question text.
+          let y = body.y + body.height + 12;
+          for (const t of choiceTexts) {
+            t.setY(y);
+            y += t.height + 8;
+          }
+          renderChoices(); // re-place the cursor now that choices have their positions
+          // Grow the box upward if the question + choices don't fit.
+          const overflow = y + 8 - (boxY + 160 - 14);
+          if (overflow > 0) {
+            objs[0].destroy();
+            objs[0] = panel(this, 20, boxY - overflow, width - 40, 160 + overflow);
+            (objs[0] as Phaser.GameObjects.Graphics).setDepth(-1);
+            for (const o of [speaker, body, cursor, ...choiceTexts, hit]) o.setY(o.y - overflow);
+            hit.setSize(width - 40, 160 + overflow);
+          }
         }
       };
 
@@ -214,10 +238,7 @@ export class UIScene extends Phaser.Scene {
         else if (e.key === 'e' || e.key === ' ' || e.key === 'Enter') advance();
       };
       this.input.keyboard!.on('keydown', onKey);
-      // Click the box (outside choices) to advance.
-      const hit = this.add.zone(20, boxY, width - 40, 160).setOrigin(0).setInteractive();
       hit.on('pointerdown', () => { if (!choiceTexts.length && this.time.now - openedAt > 200) advance(); });
-      objs.push(hit);
       showLine();
     });
   }

@@ -18,6 +18,7 @@ const CHECKS = {
   stutter: checks.stutter,
   viewfinder: checks.viewfinder,
   map: checks.map,
+  dialog: checks.dialog,
 };
 
 const args = process.argv.slice(2);

@@ -13,20 +13,22 @@ boat chores (puke, bathrooms, dumb questions, the captain's puns).
 ```sh
 npm run dev         # Vite dev server (port 8080, falls back if it's taken)
 npm run build       # type-check + production build (run before every commit)
-npm run verify      # headless-Chrome checks + screenshots in .shots/ (see below)
-npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map
+npm run verify      # headless-Chrome checks + screenshots in .shots/ (run it as its own command, see Workflow)
+npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog
 npm run map:data    # re-download OSM coastline → src/data/coastline.json (rarely needed)
 ```
 
-Dev URLs: `?scene=Boat`, `?scene=Photo&whaleId=J27`, `?scene=Identify&whaleId=T65A&quality=0.4`,
-`?export=sam` (downloads the procedural sprite sheet as a drawing template). In dev builds
-`window.__game` is the Phaser game.
+Dev URLs: `?scene=Boat`, `?scene=Chart`, `?scene=Photo&whaleId=J27`,
+`?scene=Identify&whaleId=T65A&quality=0.4`, `?export=sam` (downloads the procedural sprite sheet
+as a drawing template). In dev builds `window.__game` is the Phaser game, and `window.__map`
+exposes the route and chart helpers (used by the `map` check).
 
 ## Stack & layout
 
 Phaser 4 + TypeScript (strict, `noUnusedLocals`) + Vite. There is no test framework; `npm run verify` is the test suite.
-- `src/scenes/`: Boot → Title → Boat (the world), with UI, Photo and Identify running as
-  overlay scenes. Photo and Identify pause Boat.
+- `src/scenes/`: Boot → Title → Boat (the world), with UI, Chart, Photo and Identify running as
+  overlay scenes. Chart, Photo and Identify pause Boat. On resume, Boat uses its `cameraOpen`
+  flag to tell a finished photo apart from a closed chart.
 - `src/art/`: all art is **generated in code** onto canvas textures. `pixelKit.ts` holds the
   helpers (seeded rng, shade ramps, outline, and the `GRAIN` switch), `pixelArt.ts` the tiles, characters
   and props, `whaleArt.ts` the side-view close-up whales and backdrops, and `handDrawn.ts` the
@@ -46,9 +48,10 @@ Phaser 4 + TypeScript (strict, `noUnusedLocals`) + Vite. There is no test framew
 - The canvas uses `Scale.RESIZE` (1:1 with the window, never CSS-stretched).
 - Scroll positions such as the sea's `tilePosition` are rounded.
 
-**Overlay scenes** (UI, Photo, Identify, Title, Summary) lay out in a 960×540 design box and
-call `fitToDesign(this)` from `src/ui/fit.ts`. Pointer input must use `pointer.worldX/worldY`,
-not `x/y`.
+**Overlay scenes** (UI, Chart, Photo, Identify, Title, Summary) lay out in a 960×540 design box
+and call `fitToDesign(this)` from `src/ui/fit.ts`. Pointer input must use `pointer.worldX/worldY`,
+not `x/y`. For UI text that can wrap (dialog lines, choices), stack items by their measured
+`height`, never by a fixed line spacing; the `dialog` check covers this.
 
 **Pixel art style:** crisp, outlined, shaded in **clean color bands**, with no per-pixel noise, no smooth
 gradients and no anti-aliasing. `GRAIN = false` in `pixelKit.ts` turns off dithering and speckle
@@ -76,9 +79,13 @@ Overpass. The public Overpass servers are often busy, and the script caches the 
 - Run `npm run build` and `npm run verify` after changes, and **look at the screenshots** in
   `.shots/`. A plain `chrome --headless --screenshot` captures a single frame and never runs
   the game loop, so it can't verify anything.
+- Run `npm run verify` (or `npm run verify -- <check>`) as **its own command**, with no `cd`,
+  `&&`, `|` or redirect. Only a bare `npm run verify` is exempt from the sandbox, and Chrome
+  can't start inside it. The symptom is puppeteer's "browser is already running" error.
 - New checks go in `scripts/verify/checks.mjs` and get registered in `run.mjs`.
 - **Pushing to `main` deploys** to GitHub Pages (https://quinn1652.github.io/whale-watcher/)
-  through `.github/workflows/deploy.yml`. Commit or push only when asked. After a push, watch
-  the deploy with `gh run watch`.
+  through `.github/workflows/deploy.yml`. Commit or push only when asked. When the user says
+  "deploy": commit, push to `main`, and stop. Don't watch or poll the Actions run (`gh` can't
+  verify TLS inside the sandbox anyway). Check it only if the user reports a problem.
 - The repo is **public**. Keep personal details (family, coworkers' real info) out of committed
   files; they belong in `CLAUDE.local.md`.
