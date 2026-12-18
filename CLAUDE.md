@@ -28,7 +28,7 @@ Phaser 4 + TypeScript (strict, `noUnusedLocals`) + Vite. There is no test framew
 - `src/scenes/`: Boot → Title → Boat (the world), with UI, Photo and Identify running as
   overlay scenes. Photo and Identify pause Boat.
 - `src/art/`: all art is **generated in code** onto canvas textures. `pixelKit.ts` holds the
-  helpers (seeded rng, Bayer dithering, speckle, outline), `pixelArt.ts` the tiles, characters
+  helpers (seeded rng, shade ramps, outline, and the `GRAIN` switch), `pixelArt.ts` the tiles, characters
   and props, `whaleArt.ts` the side-view close-up whales and backdrops, and `handDrawn.ts` the
   manifest for optional PNG sprites.
 - `src/data/`: content (whales, questions, puns, boat layout, tour stops). Most game changes are data edits.
@@ -50,7 +50,10 @@ Phaser 4 + TypeScript (strict, `noUnusedLocals`) + Vite. There is no test framew
 call `fitToDesign(this)` from `src/ui/fit.ts`. Pointer input must use `pointer.worldX/worldY`,
 not `x/y`.
 
-**Pixel art style:** dithered, speckled, outlined, with no smooth gradients or anti-aliasing.
+**Pixel art style:** crisp, outlined, shaded in **clean color bands**, with no per-pixel noise, no smooth
+gradients and no anti-aliasing. `GRAIN = false` in `pixelKit.ts` turns off dithering and speckle
+everywhere; the user found the grain distracting, especially for whale ID. Don't add random
+per-pixel noise to new art. Use more ramp steps (`blendRamp`) when a big gradient bands too coarsely.
 - The boat world uses `ART_SCALE` = 2 (32px tiles, 32×48 characters).
 - Close-ups are painted at art resolution and shown at `setScale(CLOSEUP_PX)`, with positions
   snapped to that grid.

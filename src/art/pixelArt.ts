@@ -1,7 +1,7 @@
 // Procedural pixel art, generated into textures at boot.
 //
-// Style: 32px tiles / 32x48 characters with per-pixel speckle noise and Bayer
-// dithering (see pixelKit.ts). Authored for ART_SCALE = 2.
+// Style: 32px tiles / 32x48 characters, shaded in clean bands (pixelKit.ts; flip GRAIN
+// there for the old speckled/dithered look). Authored for ART_SCALE = 2.
 //
 // Any character can be replaced by a hand-drawn PNG — see handDrawn.ts.
 // Other textures can be replaced the same way: load a PNG in BootScene under
@@ -10,7 +10,7 @@
 import Phaser from 'phaser';
 import { CHAR_H, CHAR_W, TILE } from '../config';
 import {
-  canvasTexture, ditherEllipse, ditherPick, ellipsePx, gradient, mix, outline, outsideCorner, px, ramp, rng, shadedRect, speckle,
+  GRAIN, canvasTexture, ditherEllipse, ditherPick, ellipsePx, gradient, mix, outline, outsideCorner, px, ramp, rng, shadedRect, speckle,
   type Ctx,
 } from './pixelKit';
 
@@ -353,7 +353,7 @@ function makeSea(scene: Phaser.Scene) {
         px(ctx, '#1d4f6a', (x + k + 1) % N, (y + 1) % N);
       }
     }
-    for (let i = 0; i < 40; i++) px(ctx, '#bfe2f0', Math.floor(r() * N), Math.floor(r() * N)); // sparkles
+    if (GRAIN) for (let i = 0; i < 40; i++) px(ctx, '#bfe2f0', Math.floor(r() * N), Math.floor(r() * N)); // sparkles
   });
 }
 

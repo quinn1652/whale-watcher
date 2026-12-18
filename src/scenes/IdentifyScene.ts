@@ -44,11 +44,6 @@ export class IdentifyScene extends Phaser.Scene {
         const blobs = Math.round((1 - data.quality) * 10);
         for (let i = 0; i < blobs; i++) paintSplash(ctx, 30 + r() * (aw - 60), 30 + r() * 70, 25 + r() * 30, 15 + r() * 20);
       }
-      // Film grain: a little noise so it reads as a photo.
-      for (let i = 0; i < aw * ah * 0.04; i++) {
-        ctx.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.18)';
-        ctx.fillRect(Math.floor(r() * aw), Math.floor(r() * ah), 1, 1);
-      }
     });
     this.add.rectangle(px - 6, py - 6, pw + 12, ph + 12, 0xffffff).setOrigin(0);
     this.add.image(px, py, 'id-photo').setOrigin(0).setScale(S);

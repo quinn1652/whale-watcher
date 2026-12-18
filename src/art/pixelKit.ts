@@ -69,14 +69,32 @@ const BAYER4 = [
   [15, 7, 13, 5],
 ];
 
+/**
+ * Grain switch for ALL generated art.
+ *  - false (current look): clean shade bands and flat fills — same shapes, outlines and highlights,
+ *    no per-pixel noise. Easier to read, especially whale fins on the ID cards.
+ *  - true: the original noisy look — Bayer-dithered blends between shades + random speckle fills.
+ */
+export const GRAIN = false;
+
 /** Ordered-dither threshold (0..1) for a pixel. */
 export const bayerAt = (x: number, y: number) => (BAYER4[((y % 4) + 4) % 4][((x % 4) + 4) % 4] + 0.5) / 16;
 
-/** Pick a color from a ramp for a continuous value t (0..1), dithered between neighbours. */
+/** Pick a color from a ramp for a continuous value t (0..1): nearest shade, or dithered between neighbours if GRAIN. */
 export function ditherPick(colors: string[], t: number, x: number, y: number) {
   const f = Math.max(0, Math.min(0.9999, t)) * (colors.length - 1);
+  if (!GRAIN) return colors[Math.min(colors.length - 1, Math.round(f))];
   const i = Math.floor(f);
   return colors[Math.min(colors.length - 1, f - i > bayerAt(x, y) ? i + 1 : i)];
+}
+
+/** Expand a ramp to n evenly blended steps (thinner bands for big banded gradients like skies). */
+export function blendRamp(colors: string[], n: number) {
+  return Array.from({ length: n }, (_, k) => {
+    const f = (k / (n - 1)) * (colors.length - 1);
+    const i = Math.min(Math.floor(f), colors.length - 2);
+    return mix(colors[i], colors[i + 1], f - i);
+  });
 }
 
 /** Dithered gradient across a rect through a list of colors. */
@@ -89,9 +107,13 @@ export function gradient(ctx: Ctx, x: number, y: number, w: number, h: number, c
   }
 }
 
-/** Per-pixel random noise fill from a palette (optionally weighted). */
+/** Per-pixel random noise fill from a palette (optionally weighted). Without GRAIN: a flat fill of the most common color. */
 export function speckle(ctx: Ctx, x: number, y: number, w: number, h: number, colors: string[], r: Rand, weights?: number[]) {
   const wts = weights ?? colors.map(() => 1);
+  if (!GRAIN) {
+    px(ctx, colors[wts.indexOf(Math.max(...wts))], x, y, w, h);
+    return;
+  }
   const total = wts.reduce((a, b) => a + b, 0);
   for (let j = 0; j < h; j++) {
     for (let i = 0; i < w; i++) {

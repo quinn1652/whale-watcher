@@ -4,7 +4,7 @@
 
 import Phaser from 'phaser';
 import { CHART_H, CHART_W, getChart } from '../map/chart';
-import { bayerAt } from './pixelKit';
+import { GRAIN, bayerAt } from './pixelKit';
 
 export const CHART_KEY = 'chart';
 
@@ -31,12 +31,15 @@ function noise(x: number, y: number, size: number) {
   return a + (b - a) * s(fx) + (c - a) * s(fy) + (a - b - c + d) * s(fx) * s(fy);
 }
 
-/** Ordered-dither pick from a ramp (t in 0..1). */
+/** Shade pick from a ramp (t in 0..1) — banded, or ordered-dithered when GRAIN is on. */
 const pick = (ramp: string[], t: number, x: number, y: number) => {
   const v = Math.min(Math.max(t, 0), 0.999) * (ramp.length - 1);
+  if (!GRAIN) return ramp[Math.min(Math.round(v), ramp.length - 1)];
   const i = Math.floor(v);
   return v - i > bayerAt(x, y) ? ramp[Math.min(i + 1, ramp.length - 1)] : ramp[i];
 };
+/** Per-pixel jitter (0 without GRAIN). */
+const grain = (x: number, y: number) => (GRAIN ? hash(x, y) - 0.5 : 0);
 
 export function makeChartTexture(scene: Phaser.Scene) {
   if (scene.textures.exists(CHART_KEY)) return;
@@ -55,19 +58,19 @@ export function makeChartTexture(scene: Phaser.Scene) {
       const d = shore[i];
       let c: string;
       if (land[i]) {
-        if (d <= 1.01) c = pick(SAND, 0.4 + 0.6 * hash(x, y), x, y); // beach
+        if (d <= 1.01) c = pick(SAND, 0.7 + 0.6 * grain(x, y), x, y); // beach
         else {
           // forest: darker clumps inland, lighter edges, per-pixel speckle
           const inland = Math.min(d / 18, 1);
-          const t = 0.75 - 0.45 * inland + 0.35 * (noise(x, y, 7) - 0.5) + 0.25 * (hash(x, y) - 0.5);
+          const t = 0.75 - 0.45 * inland + 0.35 * (noise(x, y, 7) - 0.5) + 0.25 * grain(x, y);
           c = pick(FOREST, t, x, y);
-          if (d <= 2.01 && hash(x * 3, y) < 0.45) c = FOREST[5];
+          if (d <= 2.01) c = FOREST[5]; // sunlit forest edge
         }
       } else {
         if (d <= 1.01) c = FOAM; // surf line
         else if (Math.abs(d - 7) < 0.5 && (x + y) % 3 === 0) c = CONTOUR; // dotted depth contour
         else {
-          const t = Math.pow(Math.max(0, 1 - (d - 1) / 26), 1.6) + 0.08 * (noise(x, y, 11) - 0.5) + 0.06 * (hash(x, y) - 0.5);
+          const t = Math.pow(Math.max(0, 1 - (d - 1) / 26), 1.6) + (GRAIN ? 0.08 * (noise(x, y, 11) - 0.5) : 0) + 0.06 * grain(x, y);
           c = pick(WATER, t, x, y);
         }
       }

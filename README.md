@@ -120,7 +120,7 @@ to `.shots/`. Run one check with `npm run verify -- closeups`. It needs Google C
 - [Phaser 4](https://phaser.io): 2D game framework (MIT)
 - TypeScript + [Vite](https://vite.dev)
 - [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P) font via `@fontsource` (SIL Open Font License)
-- Art is generated in code (`src/art/`): 32px tiles and 32×48 characters with speckle noise and Bayer dithering (`pixelKit.ts`). Characters can be replaced by hand-drawn PNGs (see above)
+- Art is generated in code (`src/art/`): 32px tiles and 32×48 characters with clean banded shading (`pixelKit.ts`; set `GRAIN = true` there for the older noisy/dithered look). Characters can be replaced by hand-drawn PNGs (see above)
 
 ## Accuracy & credits
 

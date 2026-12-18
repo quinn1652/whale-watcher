@@ -204,21 +204,23 @@ The same goes for coworkers: ask before putting anyone's likeness or name in.
 
 ## 7. Art direction
 
-The look is higher-res sprite art with noisy, dithered textures (inspired by a
+The look is higher-res sprite art with clean, banded shading (inspired by a
 friend's paragliding sim). It comes from a **hybrid** pipeline: textures, tiles,
 sea and props are procedural; key characters can be hand-drawn.
 
 - **Resolution:** 32×32 tiles, 32×48 characters, rendered at 1.5× zoom. `ART_SCALE` in `config.ts` controls the pixel density; world-space numbers in `BoatScene` scale with it.
 - **Texture rules** (see `src/art/pixelKit.ts`):
-  - surfaces get per-pixel **speckle** noise (`speckle`)
-  - gradients and shading use **4×4 Bayer ordered dithering** (`gradient`, `ditherEllipse`, `shadedRect`), never smooth blends
+  - surfaces are flat fills with drawn details (planks, grout, scuffs); no per-pixel noise.
+    The original speckle/dither look is still available with `GRAIN = true` in `pixelKit.ts`,
+    but it made whale ID harder.
+  - gradients and shading step through a color ramp in **clean bands** (`gradient`, `ditherEllipse`, `shadedRect`; `blendRamp` for finer bands), never smooth blends
   - sprites get a **1px dark outline** (`outline`) so they read on busy textures
   - shade ramps (`ramp`) shift toward blue in the shadows and warm in the highlights
   - everything is **seeded** (`rng`), so textures are identical on every load
 - **Palette:** cool Salish Sea blues and greens, white boat, high-contrast orcas.
 - **¾ view rules:** walls show a light top cap and a darker face; characters show their front, back or side (side flips for left); everything casts a soft shadow.
 - **Sam:** red hair, freckles, company jacket (check the real color/logo), maybe binoculars or a camera. **She's the priority for a hand-drawn sheet** (see the README, "Adding hand-drawn sprites").
-- **Whales in the world:** seen from above, with a surfacing (fade in) and diving (fade out) cycle and blows. **Close-up (photo/ID):** side view, fin-focused, in the same dithered pixel style (2 design px per art px, like the boat world). The whale is rasterized per pixel from its `FinFeatures` data, so nicks, hook, tip shape and saddle stay distinct per individual; sky, islands, sea and splash are painted procedurally too.
+- **Whales in the world:** seen from above, with a surfacing (fade in) and diving (fade out) cycle and blows. **Close-up (photo/ID):** side view, fin-focused, in the same banded pixel style (2 design px per art px, like the boat world). The whale is rasterized per pixel from its `FinFeatures` data, so nicks, hook, tip shape and saddle stay distinct per individual; sky, islands, sea and splash are painted procedurally too.
 
 ---
 

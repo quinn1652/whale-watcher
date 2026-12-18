@@ -9,7 +9,7 @@
 
 import Phaser from 'phaser';
 import type { FinFeatures, Species } from '../data/whales';
-import { canvasTexture, ditherPick, gradient, outline, px, rng, type Ctx } from './pixelKit';
+import { blendRamp, canvasTexture, ditherPick, gradient, outline, px, rng, type Ctx } from './pixelKit';
 
 /** Design pixels per art pixel in close-up views (≈ the boat world's on-screen pixel size). */
 export const CLOSEUP_PX = 2;
@@ -21,13 +21,6 @@ const quad = (a: P, c: P, b: P, t: number): P => ({
   x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
   y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
 });
-
-/** Deterministic per-pixel noise in 0..1. */
-const hash = (x: number, y: number) => {
-  let h = (x * 374761393 + y * 668265263) ^ 0x5bd1e995;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
 
 const inEllipse = (e: Ellipse, x: number, y: number) => ((x - e.cx) / e.rx) ** 2 + ((y - e.cy) / e.ry) ** 2;
 
@@ -125,15 +118,15 @@ export function paintWhale(ctx: Ctx, species: Species, f: FinFeatures, ox: numbe
         const nx = (lx - sh.body.cx) / sh.body.rx, ny = (ly - sh.body.cy) / sh.body.ry;
         const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
         let t = Math.max(0, -0.45 * nx - 0.65 * ny + 0.6 * nz) * 0.75;
-        if (bd > 0.86 && ny < 0 && hash(x, y) < 0.35) t += 0.45; // wet glints along the top
+        if (bd > 0.8 && ny < -0.3 && nx < 0.6) t += 0.35; // wet sheen along the top of the back
         color = ditherPick(dark, t, x, y);
       }
 
       // Saddle patch: noisy-edged gray behind the fin (brightness varies per whale).
       if (sh.saddle && !(fin && ly < -1)) {
         const sd = inEllipse(sh.saddle, lx, ly);
-        if (sd < 1 - 0.35 * hash(x * 7, y * 3)) {
-          const open = sh.openPatch && inEllipse(sh.openPatch, lx, ly) < 1 - 0.2 * hash(x, y * 5);
+        if (sd < 1) {
+          const open = sh.openPatch && inEllipse(sh.openPatch, lx, ly) < 1;
           if (!open) color = ditherPick(SADDLE, 0.15 + 0.75 * f.saddleBrightness - 0.25 * sd, x, y);
         }
       }
@@ -172,7 +165,7 @@ export function whaleTexture(scene: Phaser.Scene, id: string, species: Species, 
 
 /** Dithered Salish Sea sky with clouds and a distant island ridge at the bottom (horizon = h). */
 export function paintSky(ctx: Ctx, x: number, y: number, w: number, h: number, seed = 1) {
-  gradient(ctx, x, y, w, h, ['#8fbfd8', '#a8cfe2', '#c2deec', '#d9eaf2', '#e8f1f4']);
+  gradient(ctx, x, y, w, h, blendRamp(['#8fbfd8', '#a8cfe2', '#c2deec', '#d9eaf2', '#e8f1f4'], 14));
   const r = rng(seed);
   // clouds: clumps of dithered white blobs
   for (let c = 0; c < Math.max(2, Math.round(w / 90)); c++) {
@@ -183,7 +176,7 @@ export function paintSky(ctx: Ctx, x: number, y: number, w: number, h: number, s
         for (let i = Math.floor(bx - rx); i <= bx + rx; i++) {
           if (i < x || i >= x + w || j < y || j >= y + h) continue;
           const d = ((i - bx) / rx) ** 2 + ((j - by) / ry) ** 2;
-          if (d < 1 && (d < 0.55 || hash(i, j) > d - 0.2)) px(ctx, ditherPick(['#e6eef2', '#f4f8fa', '#ffffff'], 1 - d * 0.6 - (j > by ? 0.3 : 0), i, j), i, j);
+          if (d < 0.85) px(ctx, ditherPick(['#e6eef2', '#f4f8fa', '#ffffff'], 1 - d * 0.6 - (j > by ? 0.3 : 0), i, j), i, j);
         }
       }
     }
@@ -200,25 +193,35 @@ export function paintSky(ctx: Ctx, x: number, y: number, w: number, h: number, s
 
 /** Dithered water band with a foam line at the top and scattered glints. */
 export function paintSea(ctx: Ctx, x: number, y: number, w: number, h: number, seed = 2) {
-  gradient(ctx, x, y, w, h, ['#4a93b2', '#3a84a3', '#2f6f8f', '#245b77', '#1d4f6a']);
+  gradient(ctx, x, y, w, h, blendRamp(['#4a93b2', '#3a84a3', '#2f6f8f', '#245b77', '#1d4f6a'], 10));
   const r = rng(seed);
-  for (let i = 0; i < w; i++) {
-    if (hash(i, 1) > 0.25) px(ctx, hash(i, 2) > 0.5 ? '#ffffff' : '#d6ecf5', x + i, y);
-    if (hash(i, 3) > 0.6) px(ctx, '#bfe2f0', x + i, y + 1);
-  }
-  for (let k = 0; k < (w * h) / 60; k++) {
+  px(ctx, '#ffffff', x, y, w, 1);
+  px(ctx, '#bfe2f0', x, y + 1, w, 1);
+  for (let k = 0; k < (w * h) / 280; k++) {
     const gx = x + Math.floor(r() * (w - 6)), gy = y + 3 + Math.floor(r() * (h - 4)), gw = 2 + Math.floor(r() * 5);
     px(ctx, '#8cc3da', gx, gy, gw, 1);
     px(ctx, '#1d4f6a', gx + 1, gy + 1, gw, 1);
   }
 }
 
-/** Dithered foam splash (used to obscure poor photos and where a fin breaks the surface). */
+/** Lumpy foam splash (used to obscure poor photos and where a fin breaks the surface). */
 export function paintSplash(ctx: Ctx, cx: number, cy: number, rx: number, ry: number) {
+  // a clump of overlapping round lumps, like spray / cumulus — white with a shaded underside
+  const r = rng(Math.round(cx * 31 + cy * 17));
+  const lumps = Array.from({ length: 6 }, (_, k) => {
+    const a = (k / 6) * Math.PI * 2 + r();
+    const s = k === 0 ? 0 : 0.5;
+    return { x: cx + Math.cos(a) * rx * s, y: cy + Math.sin(a) * ry * s, rx: rx * (0.45 + 0.15 * r()), ry: ry * (0.45 + 0.15 * r()) };
+  });
   for (let j = Math.floor(cy - ry); j <= cy + ry; j++) {
     for (let i = Math.floor(cx - rx); i <= cx + rx; i++) {
-      const d = ((i + 0.5 - cx) / rx) ** 2 + ((j + 0.5 - cy) / ry) ** 2;
-      if (d < 1 && hash(i * 3, j * 7) > d * 0.85) px(ctx, ditherPick(['#bcd9e6', '#e3f1f7', '#ffffff'], 1 - d, i, j), i, j);
+      let d = Infinity, under = false;
+      for (const l of lumps) {
+        const dl = ((i + 0.5 - l.x) / l.rx) ** 2 + ((j + 0.5 - l.y) / l.ry) ** 2;
+        if (dl < d) { d = dl; under = j + 0.5 > l.y + l.ry * 0.45; }
+      }
+      if (d >= 1) continue;
+      px(ctx, under && d > 0.45 ? '#bcd9e6' : d > 0.8 ? '#e3f1f7' : '#ffffff', i, j);
     }
   }
 }
