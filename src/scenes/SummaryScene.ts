@@ -11,9 +11,9 @@ export class SummaryScene extends Phaser.Scene {
 
   create() {
     const { width, height } = this.scale;
-    this.add.tileSprite(0, 0, width / 4, height / 4, 'sea').setOrigin(0).setScale(4);
+    this.add.tileSprite(0, 0, width / 2, height / 2, 'sea').setOrigin(0).setScale(2);
     panel(this, 40, 30, width - 80, height - 110);
-    this.add.sprite(130, 200, 'sam', 'down0').setScale(6);
+    this.add.sprite(130, 200, 'sam', 'down0').setScale(3);
 
     const ids = GameState.photos.filter((p) => p.correct).map((p) => p.whale.id);
     this.add.text(width / 2, 70, 'TRIP REPORT', TEXT.title).setOrigin(0.5);

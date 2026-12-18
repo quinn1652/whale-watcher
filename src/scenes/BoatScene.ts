@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { SCENES, TILE, WORLD_ZOOM } from '../config';
+import { ART_SCALE, SCENES, TILE, WORLD_ZOOM } from '../config';
 import { SOLID_TILES, GUEST_COUNT } from '../art/pixelArt';
 import { BOAT_LAYOUT, SPOTS, findTiles, layoutToTileData } from '../data/boatLayout';
 import { routePosition } from '../data/geo';
@@ -21,10 +21,13 @@ import type { UIScene } from './UIScene';
  *  - whale sightings: blows far out (binoculars) → encounter alongside the boat
  */
 
+/** World pixels scale with the art resolution; K converts 16px-era numbers. */
+const K = ART_SCALE;
+
 const MS_PER_GAME_MINUTE = 500; // 240-min trip ≈ 2 real minutes. Tune for fun!
-const CRUISE_SPEED = 60; // sea scroll px/sec
-const IDLE_SPEED = 6;
-const WALK_SPEED = 75;
+const CRUISE_SPEED = 60 * K; // sea scroll px/sec
+const IDLE_SPEED = 6 * K;
+const WALK_SPEED = 75 * K;
 
 interface Interactable {
   label: string;
@@ -100,8 +103,8 @@ export class BoatScene extends Phaser.Scene {
     // Sea (huge, behind everything) + hull
     this.sea = this.add.tileSprite(-1200, -900, this.boatW + 2400, this.boatH + 1800, 'sea').setOrigin(0).setDepth(-100);
     const hull = this.add.graphics().setDepth(-10);
-    hull.fillStyle(0xf4f6f7, 1).fillRoundedRect(TILE * 2 - 4, -4, this.boatW - TILE * 4 + 8, this.boatH + 8, 10);
-    hull.fillStyle(0x1d4e7a, 1).fillRect(TILE * 2 - 4, this.boatH + 1, this.boatW - TILE * 4 + 8, 3);
+    hull.fillStyle(0xf4f6f7, 1).fillRoundedRect(TILE * 2 - 4 * K, -4 * K, this.boatW - TILE * 4 + 8 * K, this.boatH + 8 * K, 10 * K);
+    hull.fillStyle(0x1d4e7a, 1).fillRect(TILE * 2 - 4 * K, this.boatH + K, this.boatW - TILE * 4 + 8 * K, 3 * K);
     this.time.addEvent({ delay: 90, loop: true, callback: () => this.spawnWake() });
 
     // Tilemap from the ASCII layout
@@ -114,7 +117,7 @@ export class BoatScene extends Phaser.Scene {
 
     // Props
     this.add.image(tileX(SPOTS.binoculars.x), tileY(SPOTS.binoculars.y), 'binoculars').setOrigin(0.5, 1).setDepth(tileY(SPOTS.binoculars.y));
-    this.add.image(tileX(SPOTS.toilet.x), tileY(SPOTS.toilet.y) - 2, 'toilet').setOrigin(0.5, 1).setDepth(tileY(SPOTS.toilet.y));
+    this.add.image(tileX(SPOTS.toilet.x), tileY(SPOTS.toilet.y) - 2 * K, 'toilet').setOrigin(0.5, 1).setDepth(tileY(SPOTS.toilet.y));
 
     // Characters
     this.captain = this.add.sprite(tileX(SPOTS.captain.x), tileY(SPOTS.captain.y), 'captain', 'side0').setOrigin(0.5, 1);
@@ -122,7 +125,7 @@ export class BoatScene extends Phaser.Scene {
     this.spawnGuests();
 
     this.sam = this.physics.add.sprite(tileX(SPOTS.samStart.x), tileY(SPOTS.samStart.y), 'sam', 'down0').setOrigin(0.5, 1);
-    this.sam.body!.setSize(10, 6).setOffset(3, 18);
+    this.sam.body!.setSize(10 * K, 6 * K).setOffset(3 * K, 18 * K);
     this.physics.add.collider(this.sam, layer);
 
     // Camera
@@ -161,10 +164,10 @@ export class BoatScene extends Phaser.Scene {
   update(_t: number, dtMs: number) {
     const dt = dtMs / 1000;
     this.sea.tilePositionX += this.seaSpeed * dt;
-    this.sea.tilePositionY = Math.sin(this.time.now / 1500) * 3;
+    this.sea.tilePositionY = Math.sin(this.time.now / 1500) * 3 * K;
 
     // Encounter whales drift alongside
-    this.encounter?.sprites.forEach((s) => (s.x += (this.seaSpeed < 20 ? 4 : -30) * dt));
+    this.encounter?.sprites.forEach((s) => (s.x += (this.seaSpeed < 20 * K ? 4 * K : -30 * K) * dt));
 
     const frozen = !this.ui.ready || this.ui.busy || this.binoculars || this.ending;
     if (frozen) {
@@ -254,7 +257,7 @@ export class BoatScene extends Phaser.Scene {
     }
 
     let best: Interactable | null = null;
-    let bestD = 26;
+    let bestD = 26 * K;
     for (const it of list) {
       const d = Phaser.Math.Distance.Between(this.sam.x, this.sam.y, it.x, it.y);
       if (d < bestD) { best = it; bestD = d; }
@@ -322,7 +325,7 @@ export class BoatScene extends Phaser.Scene {
     // Seated guests on random bench seats
     const seats = Phaser.Utils.Array.Shuffle(findTiles('s')).slice(0, 12);
     seats.forEach((s, i) => {
-      const sprite = this.add.sprite(tileX(s.x), tileY(s.y) - 2, `guest${i % GUEST_COUNT}`, 'down0').setOrigin(0.5, 1);
+      const sprite = this.add.sprite(tileX(s.x), tileY(s.y) - 2 * K, `guest${i % GUEST_COUNT}`, 'down0').setOrigin(0.5, 1);
       sprite.setDepth(sprite.y);
       this.guests.push({ sprite });
     });
@@ -341,7 +344,7 @@ export class BoatScene extends Phaser.Scene {
     if (!idle.length) return;
     const g = Phaser.Utils.Array.GetRandom(idle);
     g.question = Phaser.Utils.Array.GetRandom(QUESTIONS);
-    g.bubble = this.add.image(g.sprite.x, g.sprite.y - 26, 'bubble-q').setDepth(9999);
+    g.bubble = this.add.image(g.sprite.x, g.sprite.y - 26 * K, 'bubble-q').setDepth(9999);
     this.tweens.add({ targets: g.bubble, y: g.bubble.y - 2, yoyo: true, repeat: -1, duration: 400 });
   }
 
@@ -360,7 +363,7 @@ export class BoatScene extends Phaser.Scene {
 
   private spawnPuke() {
     const spot = Phaser.Utils.Array.GetRandom(this.walkable);
-    const m = this.add.image(tileX(spot.x), tileY(spot.y) - 4, 'puke').setDepth(tileY(spot.y) - 8);
+    const m = this.add.image(tileX(spot.x), tileY(spot.y) - 4 * K, 'puke').setDepth(tileY(spot.y) - 8 * K);
     this.messes.push(m);
     this.ui.toast('🤢 Someone got seasick! Find the mess and mop it up.');
     GameState.addHappiness(-3);
@@ -380,7 +383,7 @@ export class BoatScene extends Phaser.Scene {
     this.headDirty = true;
     for (let i = 0; i < 3; i++) {
       this.headGrime.push(
-        this.add.image(tileX(7) + Phaser.Math.Between(-4, 20), tileY(3) + Phaser.Math.Between(0, 12), 'grime').setDepth(tileY(3) - 10),
+        this.add.image(tileX(7) + Phaser.Math.Between(-4 * K, 20 * K), tileY(3) + Phaser.Math.Between(0, 12 * K), 'grime').setDepth(tileY(3) - 10 * K),
       );
     }
     this.ui.toast('🚽 A guest reports the head is "not great."');
@@ -419,7 +422,7 @@ export class BoatScene extends Phaser.Scene {
     if (on) {
       cam.stopFollow();
       cam.pan(this.boatW / 2, this.boatH / 2, 500, 'Sine.easeInOut');
-      cam.zoomTo(0.9, 500);
+      cam.zoomTo(0.9 / K, 500);
       this.blowTimer = this.time.addEvent({ delay: 900, loop: true, callback: () => this.spawnDistantThing() });
     } else {
       this.blowTimer?.remove();
@@ -432,12 +435,12 @@ export class BoatScene extends Phaser.Scene {
   private spawnDistantThing() {
     const isBlow = !!this.whalesOut && Math.random() < 0.35;
     const angle = Phaser.Math.FloatBetween(-Math.PI, Math.PI);
-    const dist = Phaser.Math.Between(180, 300);
+    const dist = Phaser.Math.Between(180 * K, 300 * K);
     const x = this.boatW / 2 + Math.cos(angle) * dist * 1.4;
     const y = this.boatH / 2 + Math.sin(angle) * dist * 0.8;
     const obj = isBlow
       ? this.add.image(x, y, 'blow').setScale(2).setDepth(5000)
-      : this.add.rectangle(x, y, 8, 2, 0xffffff, 0.9).setDepth(5000);
+      : this.add.rectangle(x, y, 8 * K, 2 * K, 0xffffff, 0.9).setDepth(5000);
     obj.setInteractive({ useHandCursor: true });
     this.tweens.add({ targets: obj, alpha: 0, duration: isBlow ? 1600 : 1000, delay: 300, onComplete: () => obj.destroy() });
     obj.on('pointerdown', () => {
@@ -476,30 +479,30 @@ export class BoatScene extends Phaser.Scene {
     const tex = species === 'humpback' || species === 'gray' || species === 'minke' ? 'humpback' : 'orca';
     const count = tex === 'orca' ? Phaser.Math.Between(2, 5) : Phaser.Math.Between(1, 2);
     // Close enough to be on-screen when Sam is at the rail (camera shows ~90px around her).
-    const baseY = side === 'port' ? -32 : this.boatH + 32;
+    const baseY = side === 'port' ? -32 * K : this.boatH + 32 * K;
 
     this.tweens.add({ targets: this, seaSpeed: IDLE_SPEED, duration: 2000 });
     const sprites: Phaser.GameObjects.Sprite[] = [];
     for (let i = 0; i < count; i++) {
-      const s = this.add.sprite(160 + i * 80 + Phaser.Math.Between(-20, 20), baseY + Phaser.Math.Between(-10, 10), tex).setDepth(-50).setAlpha(0.2);
+      const s = this.add.sprite((160 + i * 80 + Phaser.Math.Between(-20, 20)) * K, baseY + Phaser.Math.Between(-10, 10) * K, tex).setDepth(-50).setAlpha(0.2);
       // Surface & dive cycle, with a blow each time they come up.
       this.tweens.add({
         targets: s, alpha: 1, duration: 900, hold: 1500, yoyo: true, repeat: -1, repeatDelay: Phaser.Math.Between(1500, 4000),
         delay: i * 700,
-        onRepeat: () => this.puffAt(s.x + 14, s.y - 4),
-        onStart: () => this.puffAt(s.x + 14, s.y - 4),
+        onRepeat: () => this.puffAt(s.x + 14 * K, s.y - 4 * K),
+        onStart: () => this.puffAt(s.x + 14 * K, s.y - 4 * K),
       });
       sprites.push(s);
     }
     this.encounter = { species, whale, side, sprites, endsAt: GameState.minutes + 30, photographed: false };
-    this.guests.forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 2, yoyo: true, duration: 150, repeat: 3 }));
+    this.guests.forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 2 * K, yoyo: true, duration: 150, repeat: 3 }));
     this.ui.toast(whale ? `Go to the ${side} rail and grab your camera! 📷` : `${SPECIES_LABEL[species]}! Enjoy the view.`);
     GameState.log.push(`Encounter: ${SPECIES_LABEL[species]}`);
   }
 
   private puffAt(x: number, y: number) {
     const p = this.add.image(x, y, 'blow').setDepth(-40);
-    this.tweens.add({ targets: p, y: y - 10, alpha: 0, scale: 1.6, duration: 900, onComplete: () => p.destroy() });
+    this.tweens.add({ targets: p, y: y - 10 * K, alpha: 0, scale: 1.6, duration: 900, onComplete: () => p.destroy() });
   }
 
   private endEncounter() {
@@ -522,8 +525,8 @@ export class BoatScene extends Phaser.Scene {
   // -------------------------------------------------------------------------
 
   private spawnWake() {
-    const f = this.add.rectangle(TILE * 2 - 6, Phaser.Math.Between(4, this.boatH - 4), Phaser.Math.Between(3, 8), 2, 0xffffff, 0.8).setDepth(-20);
-    this.tweens.add({ targets: f, x: f.x - (this.seaSpeed + 20) * 2, alpha: 0, duration: 2000, onComplete: () => f.destroy() });
+    const f = this.add.rectangle(TILE * 2 - 6 * K, Phaser.Math.Between(4 * K, this.boatH - 4 * K), Phaser.Math.Between(3, 8) * K, 2 * K, 0xffffff, 0.8).setDepth(-20);
+    this.tweens.add({ targets: f, x: f.x - (this.seaSpeed + 20 * K) * 2, alpha: 0, duration: 2000, onComplete: () => f.destroy() });
   }
 
   private async endTrip() {
@@ -537,7 +540,7 @@ export class BoatScene extends Phaser.Scene {
 
 const tileX = (x: number) => x * TILE + TILE / 2;
 /** Feet position for a character standing on tile row y. */
-const tileY = (y: number) => y * TILE + TILE - 2;
+const tileY = (y: number) => y * TILE + TILE - 2 * K;
 
 function rollSpecies(odds: Partial<Record<Species, number>>): Species | null {
   for (const [sp, p] of Phaser.Utils.Array.Shuffle(Object.entries(odds))) {

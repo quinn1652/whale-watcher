@@ -1,10 +1,19 @@
 // Global constants shared across scenes.
 
-/** Screen size. The boat world is rendered with a 3x camera zoom so 16px tiles look chunky. */
+/** Screen size (UI/overlay coordinates are laid out on this). */
 export const GAME_WIDTH = 960;
 export const GAME_HEIGHT = 540;
-export const WORLD_ZOOM = 3;
-export const TILE = 16;
+
+/**
+ * Pixel density of the world art. At 2, tiles are 32px and characters 32x48,
+ * shown at 1.5x zoom — same framing as 16px tiles at 3x, but twice the detail.
+ */
+export const ART_SCALE = 2;
+export const TILE = 16 * ART_SCALE;
+export const WORLD_ZOOM = 3 / ART_SCALE;
+/** Character sprite frame size. */
+export const CHAR_W = 16 * ART_SCALE;
+export const CHAR_H = 24 * ART_SCALE;
 
 /** Salish Sea palette (SNES-ish: saturated but soft). */
 export const PALETTE = {

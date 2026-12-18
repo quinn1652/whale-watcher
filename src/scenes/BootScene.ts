@@ -1,14 +1,15 @@
 import Phaser from 'phaser';
 import { SCENES } from '../config';
 import { generatePlaceholderArt } from '../art/pixelArt';
+import { HAND_DRAWN } from '../art/handDrawn';
 import { GameState } from '../state/GameState';
 
 /**
  * Loads (or generates) all assets.
  *
- * Right now everything is procedural placeholder art. When real pixel art exists,
- * put PNGs in /public/assets and load them here with the same keys, e.g.:
- *   this.load.spritesheet('sam', 'assets/sprites/sam.png', { frameWidth: 16, frameHeight: 24 });
+ * Most art is procedural (src/art/pixelArt.ts). Hand-drawn character sheets
+ * listed in src/art/handDrawn.ts are loaded here first and take priority.
+ * Other assets go in /public/assets, e.g.:
  *   this.load.audio('shutter', 'assets/audio/shutter.ogg');
  */
 export class BootScene extends Phaser.Scene {
@@ -16,9 +17,17 @@ export class BootScene extends Phaser.Scene {
     super(SCENES.Boot);
   }
 
+  preload() {
+    for (const [key, url] of Object.entries(HAND_DRAWN)) this.load.image(key, url);
+  }
+
   create() {
     generatePlaceholderArt(this);
     this.makeBinocularMask();
+
+    // Dev: ?export=sam downloads that character's sheet as a PNG template to draw over.
+    const exportKey = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('export') : null;
+    if (exportKey && this.textures.exists(exportKey)) this.downloadTexture(exportKey);
 
     // Dev shortcut: jump straight to a scene, e.g.
     //   http://localhost:8080/?scene=Boat
@@ -34,6 +43,18 @@ export class BootScene extends Phaser.Scene {
       return;
     }
     this.scene.start(SCENES.Title);
+  }
+
+  private downloadTexture(key: string) {
+    const src = this.textures.get(key).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
+    const canvas = document.createElement('canvas');
+    canvas.width = src.width;
+    canvas.height = src.height;
+    canvas.getContext('2d')!.drawImage(src, 0, 0);
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `${key}.png`;
+    a.click();
   }
 
   /** Full-screen black overlay with two overlapping circular "lenses" cut out. */

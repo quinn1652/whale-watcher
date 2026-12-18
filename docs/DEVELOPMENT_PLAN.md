@@ -135,7 +135,7 @@ Everything below. See the milestones.
 Must-haves, in priority order:
 
 1. **Fact-check pass** (see §6). Every whale in `whales.ts` is current and alive, and every fact is right. *Highest priority:* an expert will notice errors before anything else.
-2. **Sam sprite.** Hand-pixel a proper 16×24 Sam (red hair, freckles, company jacket, maybe binoculars around her neck). 4 directions × 2–4 walk frames.
+2. **Sam sprite.** Hand-pixel a proper 32×48 Sam sheet over the exported template (`?export=sam`): red hair, freckles, company jacket, maybe binoculars around her neck.
 3. **Boat layout pass.** Redraw `BOAT_LAYOUT` from photos of the real boat (seats, snack bar, heads, bow, stern, stairs).
 4. **Tune the fun.** Event frequency, trip length (`MS_PER_GAME_MINUTE`), how often whales appear. Make sure every trip has at least one encounter.
 5. **Real content.** Ask coworkers for the actual questions guests ask, the captain's real puns, and Sam's catchphrases.
@@ -201,11 +201,21 @@ The same goes for coworkers: ask before putting anyone's likeness or name in.
 
 ## 7. Art direction
 
-- **Resolution:** 16×16 tiles, 16×24 characters, rendered at 3× zoom (`WORLD_ZOOM`). Keep sprites on that grid.
-- **Palette:** cool Salish Sea blues and greens, white boat, high-contrast orcas. Starting palette in `config.ts`. Try limiting to 32–48 colors for cohesion.
-- **¾ view rules:** walls show a light top cap and a darker front face; characters show their front, back or side (side flips for left); everything casts a small shadow.
-- **Sam:** red hair, freckles, company jacket (check the real color/logo), radio, maybe a camera. She should be readable at 16 px wide.
-- **Whales in the world:** seen from above, with a surfacing (fade in) and diving (fade out) cycle and blows. **Close-up (photo/ID):** side view, fin-focused.
+The look is higher-res sprite art with noisy, dithered textures (inspired by a
+friend's paragliding sim). It comes from a **hybrid** pipeline: textures, tiles,
+sea and props are procedural; key characters can be hand-drawn.
+
+- **Resolution:** 32×32 tiles, 32×48 characters, rendered at 1.5× zoom. `ART_SCALE` in `config.ts` controls the pixel density; world-space numbers in `BoatScene` scale with it.
+- **Texture rules** (see `src/art/pixelKit.ts`):
+  - surfaces get per-pixel **speckle** noise (`speckle`)
+  - gradients and shading use **4×4 Bayer ordered dithering** (`gradient`, `ditherEllipse`, `shadedRect`), never smooth blends
+  - sprites get a **1px dark outline** (`outline`) so they read on busy textures
+  - shade ramps (`ramp`) shift toward blue in the shadows and warm in the highlights
+  - everything is **seeded** (`rng`), so textures are identical on every load
+- **Palette:** cool Salish Sea blues and greens, white boat, high-contrast orcas.
+- **¾ view rules:** walls show a light top cap and a darker face; characters show their front, back or side (side flips for left); everything casts a soft shadow.
+- **Sam:** red hair, freckles, company jacket (check the real color/logo), maybe binoculars or a camera. **She's the priority for a hand-drawn sheet** (see the README, "Adding hand-drawn sprites").
+- **Whales in the world:** seen from above, with a surfacing (fade in) and diving (fade out) cycle and blows. **Close-up (photo/ID):** side view, fin-focused (still smooth vector art).
 
 ---
 

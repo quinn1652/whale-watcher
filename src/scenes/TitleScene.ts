@@ -11,10 +11,10 @@ export class TitleScene extends Phaser.Scene {
 
   create() {
     const { width, height } = this.scale;
-    this.sea = this.add.tileSprite(0, 0, width / 4, height / 4, 'sea').setOrigin(0).setScale(4);
+    this.sea = this.add.tileSprite(0, 0, width / 2, height / 2, 'sea').setOrigin(0).setScale(2);
 
-    this.add.sprite(width / 2 - 120, height / 2 + 70, 'orca').setScale(4);
-    const sam = this.add.sprite(width / 2 + 150, height / 2 + 90, 'sam', 'down0').setScale(6);
+    this.add.sprite(width / 2 - 120, height / 2 + 70, 'orca').setScale(2);
+    const sam = this.add.sprite(width / 2 + 150, height / 2 + 90, 'sam', 'down0').setScale(3);
     sam.anims.play('sam-walk-down');
 
     this.add.text(width / 2, 100, 'WHALE WATCHER', TEXT.title).setOrigin(0.5);

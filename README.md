@@ -65,6 +65,23 @@ Most of the "true to life" stuff lives in `src/data/`:
 
 Save the file and the browser reloads instantly.
 
+## Adding hand-drawn sprites
+
+Characters are generated in code until you swap in a hand-drawn sheet:
+
+1. Run `npm run dev` and open `http://localhost:8080/?export=sam`. This downloads
+   the current procedural `sam.png` as a template.
+2. Draw over it in Aseprite (or any pixel editor), keeping the layout: **one row of
+   six 32×48 frames** in the order `down0 down1 up0 up1 side0 side1` (192×48 total),
+   with side frames facing right, a transparent background, and feet about 4px above the bottom.
+3. Save it as `public/assets/sprites/sam.png`.
+4. Register it in `src/art/handDrawn.ts`:
+   ```ts
+   export const HAND_DRAWN: Record<string, string> = { sam: 'assets/sprites/sam.png' };
+   ```
+
+The same steps work for `captain` and `guest0`–`guest7`.
+
 ## Dev shortcuts
 
 Jump straight to a scene while developing:
@@ -87,7 +104,7 @@ boat.captainPun(true);                // PA pun
 - [Phaser 4](https://phaser.io): 2D game framework (MIT)
 - TypeScript + [Vite](https://vite.dev)
 - [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P) font via `@fontsource` (SIL Open Font License)
-- All current art is generated in code (`src/art/`) as a placeholder
+- Art is generated in code (`src/art/`): 32px tiles and 32×48 characters with speckle noise and Bayer dithering (`pixelKit.ts`). Characters can be replaced by hand-drawn PNGs (see above)
 
 ## Accuracy & credits
 
