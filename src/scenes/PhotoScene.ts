@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { getWhale, type WhaleProfile } from '../data/whales';
-import { drawSky, drawWaterline, drawWhaleBack } from '../art/whaleArt';
+import { CLOSEUP_PX, paintSea, paintSky, paintSplash, whaleTexture } from '../art/whaleArt';
+import { canvasTexture } from '../art/pixelKit';
 import { toast } from '../ui/widgets';
 
 /**
@@ -24,7 +25,8 @@ const SURFACE_MS = 2200;
 
 export class PhotoScene extends Phaser.Scene {
   private whale!: WhaleProfile;
-  private whaleObj!: Phaser.GameObjects.Graphics;
+  private whaleObj!: Phaser.GameObjects.Image;
+  private splash!: Phaser.GameObjects.Image;
   private viewfinder!: Phaser.GameObjects.Container;
   private exposure = 0;
   private shotsLeft = SHOTS;
@@ -46,32 +48,37 @@ export class PhotoScene extends Phaser.Scene {
     this.finished = false;
     const width = GAME_WIDTH, height = GAME_HEIGHT;
 
-    const sky = this.add.graphics();
-    drawSky(sky, width, this.waterY);
+    // Backdrops are painted at art resolution and shown at CLOSEUP_PX (matches the boat's pixel size).
+    const S = CLOSEUP_PX;
+    const skyH = this.waterY / S, seaH = (height - this.waterY) / S;
+    if (!this.textures.exists('photo-sky')) canvasTexture(this, 'photo-sky', width / S, skyH, (ctx) => paintSky(ctx, 0, 0, width / S, skyH, 7));
+    if (!this.textures.exists('photo-sea')) canvasTexture(this, 'photo-sea', width / S, seaH, (ctx) => paintSea(ctx, 0, 0, width / S, seaH, 11));
+    if (!this.textures.exists('photo-splash')) canvasTexture(this, 'photo-splash', 90, 12, (ctx) => paintSplash(ctx, 45, 8, 44, 6));
+    this.add.image(0, 0, 'photo-sky').setOrigin(0).setScale(S);
 
-    this.whaleObj = this.add.graphics({ x: -200, y: this.waterY + 200 });
-    drawWhaleBack(this.whaleObj, this.whale.species, this.whale.features, 0, 0, 1);
+    const tex = whaleTexture(this, this.whale.id, this.whale.species, this.whale.features, 1);
+    this.whaleObj = this.add.image(-400, this.waterY + 200, tex.key).setOrigin(tex.originX, tex.originY).setScale(S);
 
-    const water = this.add.graphics();
-    drawWaterline(water, 0, this.waterY, width, height - this.waterY);
+    this.add.image(0, this.waterY, 'photo-sea').setOrigin(0).setScale(S);
+    // Foam where the whale breaks the surface
+    this.splash = this.add.image(-400, this.waterY, 'photo-splash').setOrigin(0.5, 0.75).setScale(S).setAlpha(0);
 
-    // Viewfinder brackets
+    // Viewfinder brackets: chunky pixel corners + red focus dot.
     const vf = this.add.graphics();
-    vf.lineStyle(3, 0xffffff, 0.9);
-    const W = 220, H = 160, L = 30;
+    const W = 220, H = 160, L = 30, T = 2 * S;
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      vf.beginPath();
-      vf.moveTo((sx * W) / 2, (sy * H) / 2 - sy * L);
-      vf.lineTo((sx * W) / 2, (sy * H) / 2);
-      vf.lineTo((sx * W) / 2 - sx * L, (sy * H) / 2);
-      vf.strokePath();
+      const cx = (sx * W) / 2, cy = (sy * H) / 2;
+      const hx = sx < 0 ? cx : cx - L, vy = sy < 0 ? cy : cy - L;
+      const bx = sx < 0 ? cx : cx - T, by = sy < 0 ? cy : cy - T;
+      vf.fillStyle(0x0a1a26, 0.6).fillRect(hx + S, by + S, L, T).fillRect(bx + S, vy + S, T, L);
+      vf.fillStyle(0xffffff, 0.95).fillRect(hx, by, L, T).fillRect(bx, vy, T, L);
     }
-    vf.fillStyle(0xff4444, 1).fillCircle(0, 0, 3);
+    vf.fillStyle(0xff4444, 1).fillRect(-S, -S, 2 * S, 2 * S);
     this.viewfinder = this.add.container(width / 2, this.waterY - 40, [vf]);
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.viewfinder.setPosition(p.worldX, p.worldY));
 
-    this.add.text(20, 16, 'GET THE FIN + SADDLE PATCH!', TEXT.body);
-    this.shotsText = this.add.text(width - 20, 16, '', TEXT.body).setOrigin(1, 0);
+    this.add.text(20, 16, 'GET THE FIN + SADDLE PATCH!', { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 });
+    this.shotsText = this.add.text(width - 20, 16, '', { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setOrigin(1, 0);
     this.updateShots();
 
     this.input.on('pointerdown', () => this.snap());
@@ -99,11 +106,15 @@ export class PhotoScene extends Phaser.Scene {
           const t = tw.getValue() ?? 0;
           this.exposure = Math.sin(t);
           // At peak the saddle patch (just below the fin base) clears the water.
-          this.whaleObj.y = this.waterY - 15 + (1 - this.exposure) * 220;
-          this.whaleObj.x = x + dir * (t / Math.PI) * 60;
+          // Snap to the art-pixel grid so the sprite never lands between pixels.
+          const snap = (v: number) => Math.round(v / CLOSEUP_PX) * CLOSEUP_PX;
+          this.whaleObj.y = snap(this.waterY - 28 + (1 - this.exposure) * 240);
+          this.whaleObj.x = snap(x + dir * (t / Math.PI) * 60);
+          this.splash.setPosition(this.whaleObj.x, this.waterY).setAlpha(Math.min(1, this.exposure * 1.5));
         },
         onComplete: () => {
           this.exposure = 0;
+          this.splash.setAlpha(0);
           i++;
           next();
         },

@@ -87,7 +87,7 @@ src/
     SummaryScene.ts     trip report
   art/
     pixelArt.ts         PLACEHOLDER tiles/characters/props, drawn in code
-    whaleArt.ts         side-view fins drawn from each whale's data
+    whaleArt.ts         pixel-art side-view whales (from each whale's data) + photo backdrops
   data/                 ← most content edits happen here
     boatLayout.ts       ASCII deck plan
     whales.ts           ID catalog (fin shape, nicks, saddle, facts)
@@ -215,7 +215,7 @@ sea and props are procedural; key characters can be hand-drawn.
 - **Palette:** cool Salish Sea blues and greens, white boat, high-contrast orcas.
 - **¾ view rules:** walls show a light top cap and a darker face; characters show their front, back or side (side flips for left); everything casts a soft shadow.
 - **Sam:** red hair, freckles, company jacket (check the real color/logo), maybe binoculars or a camera. **She's the priority for a hand-drawn sheet** (see the README, "Adding hand-drawn sprites").
-- **Whales in the world:** seen from above, with a surfacing (fade in) and diving (fade out) cycle and blows. **Close-up (photo/ID):** side view, fin-focused (still smooth vector art).
+- **Whales in the world:** seen from above, with a surfacing (fade in) and diving (fade out) cycle and blows. **Close-up (photo/ID):** side view, fin-focused, in the same dithered pixel style (2 design px per art px, like the boat world). The whale is rasterized per pixel from its `FinFeatures` data, so nicks, hook, tip shape and saddle stay distinct per individual; sky, islands, sea and splash are painted procedurally too.
 
 ---
 

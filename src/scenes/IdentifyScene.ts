@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { SPECIES_LABEL, WHALES, getWhale, type WhaleProfile } from '../data/whales';
-import { drawWaterline, drawWhaleBack } from '../art/whaleArt';
+import { CLOSEUP_PX, paintSea, paintSky, paintSplash, paintWhale } from '../art/whaleArt';
+import { canvasTexture, rng } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
 import { makeButton } from '../ui/widgets';
 
@@ -28,18 +29,29 @@ export class IdentifyScene extends Phaser.Scene {
 
     // Your photo
     const px = 40, py = 70, pw = 380, ph = 260;
-    this.add.rectangle(px, py, pw, ph, PALETTE.skyBottom).setOrigin(0).setStrokeStyle(6, 0xffffff);
-    const g = this.add.graphics();
-    drawWhaleBack(g, whale.species, whale.features, px + pw / 2 + 40, py + 190, 0.9);
-    drawWaterline(g, px, py + 200, pw, ph - 200);
-    if (data.quality < 0.7) {
-      // Splash/blur obscuring the photo — worse photos hide more.
-      const blobs = Math.round((1 - data.quality) * 10);
-      g.fillStyle(PALETTE.foam, 0.85);
-      for (let i = 0; i < blobs; i++) {
-        g.fillEllipse(px + Phaser.Math.Between(60, pw - 60), py + Phaser.Math.Between(60, 200), Phaser.Math.Between(50, 110), Phaser.Math.Between(30, 70));
+    // The photo is painted at art resolution (same pixel size as the boat world) and scaled up.
+    const S = CLOSEUP_PX;
+    const aw = pw / S, ah = ph / S, horizon = 100;
+    if (this.textures.exists('id-photo')) this.textures.remove('id-photo');
+    canvasTexture(this, 'id-photo', aw, ah, (ctx) => {
+      paintSky(ctx, 0, 0, aw, horizon, 3);
+      paintWhale(ctx, whale.species, whale.features, Math.round((pw / 2 + 40) / S), 92, 0.9);
+      paintSea(ctx, 0, horizon, aw, ah - horizon, 5);
+      paintSplash(ctx, (pw / 2 + 40) / S, horizon + 1, 40, 4);
+      const r = rng(Math.round(data.quality * 1000) + 17);
+      if (data.quality < 0.7) {
+        // Splash obscuring the photo — worse photos hide more.
+        const blobs = Math.round((1 - data.quality) * 10);
+        for (let i = 0; i < blobs; i++) paintSplash(ctx, 30 + r() * (aw - 60), 30 + r() * 70, 25 + r() * 30, 15 + r() * 20);
       }
-    }
+      // Film grain: a little noise so it reads as a photo.
+      for (let i = 0; i < aw * ah * 0.04; i++) {
+        ctx.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.18)';
+        ctx.fillRect(Math.floor(r() * aw), Math.floor(r() * ah), 1, 1);
+      }
+    });
+    this.add.rectangle(px - 6, py - 6, pw + 12, ph + 12, 0xffffff).setOrigin(0);
+    this.add.image(px, py, 'id-photo').setOrigin(0).setScale(S);
     this.add.text(px, py + ph + 10, `PHOTO QUALITY: ${Math.round(data.quality * 100)}%`, TEXT.body);
 
     // Candidate cards: the right answer + up to 2 others (same species first).
@@ -52,9 +64,12 @@ export class IdentifyScene extends Phaser.Scene {
     cards.forEach((c, i) => {
       const cx = 470 + i * 160, cy = 70;
       const bg = this.add.rectangle(cx, cy, 145, 200, 0xffffff).setOrigin(0).setStrokeStyle(3, PALETTE.uiAccent);
-      const cg = this.add.graphics();
-      drawWhaleBack(cg, c.species, c.features, cx + 72, cy + 125, 0.55, 0.6);
-      cg.fillStyle(0xffffff, 1).fillRect(cx, cy + 140, 145, 60);
+      const key = `id-card-${c.id}`;
+      if (!this.textures.exists(key)) {
+        canvasTexture(this, key, 72, 70, (ctx) => paintWhale(ctx, c.species, c.features, 36, 60, 0.6, 0.6));
+      }
+      this.add.image(cx, cy, key).setOrigin(0).setScale(CLOSEUP_PX);
+      this.add.rectangle(cx + 4, cy + 140, 137, 2, PALETTE.uiAccent).setOrigin(0);
       this.add.text(cx + 72, cy + 160, c.id + (c.nickname ? `\n"${c.nickname}"` : ''), { ...TEXT.dark, fontSize: '11px', align: 'center' }).setOrigin(0.5);
       bg.setInteractive({ useHandCursor: true }).on('pointerdown', () => {
         if (answered) return;
