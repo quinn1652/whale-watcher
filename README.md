@@ -99,6 +99,13 @@ boat.spawnPuke();                     // 🤢
 boat.captainPun(true);                // PA pun
 ```
 
+### Automated checks
+
+`npm run verify` starts a dev server, drives the game in headless Chrome (playthrough, photo
+close-ups, wall collisions, walking-stutter and viewfinder regressions) and saves screenshots
+to `.shots/`. Run one check with `npm run verify -- closeups`. It needs Google Chrome installed
+(set `CHROME_PATH` if it's not in `/Applications`).
+
 ## Tech
 
 - [Phaser 4](https://phaser.io): 2D game framework (MIT)

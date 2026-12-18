@@ -3,3 +3,8 @@ dist/
 .DS_Store
 *.local
 .vite/
+
+# Claude Code: personal files + verification output
+CLAUDE.local.md
+.claude/settings.local.json
+.shots/
