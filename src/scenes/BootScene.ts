@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { SCENES } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, SCENES } from '../config';
 import { generatePlaceholderArt } from '../art/pixelArt';
 import { HAND_DRAWN } from '../art/handDrawn';
 import { GameState } from '../state/GameState';
@@ -59,7 +59,7 @@ export class BootScene extends Phaser.Scene {
 
   /** Full-screen black overlay with two overlapping circular "lenses" cut out. */
   private makeBinocularMask() {
-    const { width, height } = this.scale;
+    const width = GAME_WIDTH, height = GAME_HEIGHT;
     const tex = this.textures.createCanvas('binocular-mask', width, height)!;
     const ctx = tex.getContext();
     ctx.fillStyle = 'rgba(0,0,0,0.92)';

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { SCENES, TEXT } from '../config';
+import { fitToDesign } from '../ui/fit';
+import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { GameState } from '../state/GameState';
 
 export class TitleScene extends Phaser.Scene {
@@ -10,8 +11,9 @@ export class TitleScene extends Phaser.Scene {
   }
 
   create() {
-    const { width, height } = this.scale;
-    this.sea = this.add.tileSprite(0, 0, width / 2, height / 2, 'sea').setOrigin(0).setScale(2);
+    fitToDesign(this, { backdrop: PALETTE.seaDark });
+    const width = GAME_WIDTH, height = GAME_HEIGHT;
+    this.sea = this.add.tileSprite(-width, -height, width * 1.5, height * 1.5, 'sea').setOrigin(0).setScale(2);
 
     this.add.sprite(width / 2 - 120, height / 2 + 70, 'orca').setScale(2);
     const sam = this.add.sprite(width / 2 + 150, height / 2 + 90, 'sam', 'down0').setScale(3);

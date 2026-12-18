@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { ART_SCALE, SCENES, TILE, WORLD_ZOOM } from '../config';
+import { ART_SCALE, CHAR_H, SCENES, TILE, WORLD_VIEW_HEIGHT } from '../config';
+import { designZoom } from '../ui/fit';
 import { SOLID_TILES, GUEST_COUNT } from '../art/pixelArt';
 import { BOAT_LAYOUT, SPOTS, findTiles, layoutToTileData } from '../data/boatLayout';
 import { routePosition } from '../data/geo';
@@ -80,6 +81,8 @@ export class BoatScene extends Phaser.Scene {
 
   private boatW = 0;
   private boatH = 0;
+  /** Unrounded sea scroll; the tileSprite gets whole-texel offsets so it doesn't shimmer. */
+  private seaOffset = 0;
 
   constructor() {
     super(SCENES.Boat);
@@ -95,6 +98,7 @@ export class BoatScene extends Phaser.Scene {
     this.encounter = null;
     this.ending = false;
     this.seaSpeed = CRUISE_SPEED;
+    this.seaOffset = 0;
 
     const data = layoutToTileData();
     this.boatW = data[0].length * TILE;
@@ -130,7 +134,18 @@ export class BoatScene extends Phaser.Scene {
 
     // Camera
     const cam = this.cameras.main;
-    cam.setZoom(WORLD_ZOOM).startFollow(this.sam, true, 0.15, 0.15).setRoundPixels(true);
+    // The camera is positioned manually AFTER physics moves Sam (POST_UPDATE).
+    // Phaser's built-in follow runs a frame behind, which left Sam a frame's
+    // movement off-center and flickering by a pixel as she walked.
+    cam.setZoom(this.worldZoom()).setRoundPixels(true);
+    this.syncCamera();
+    const onResize = () => cam.setZoom(this.binoculars ? this.binoZoom() : this.worldZoom());
+    this.scale.on(Phaser.Scale.Events.RESIZE, onResize);
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, this.syncCamera, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off(Phaser.Scale.Events.RESIZE, onResize);
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.syncCamera, this);
+    });
 
     // Input
     this.cursors = this.input.keyboard!.createCursorKeys();
@@ -157,14 +172,30 @@ export class BoatScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.RESUME, onResume));
   }
 
+  /** Keep Sam centered (skipped while the binoculars pan the camera). */
+  private syncCamera() {
+    if (!this.binoculars) this.cameras.main.centerOn(this.sam.x, this.sam.y - CHAR_H / 2);
+  }
+
+  /** Whole-number zoom closest to showing ~WORLD_VIEW_HEIGHT world pixels. */
+  private worldZoom() {
+    return Math.max(1, Math.round(this.scale.height / WORLD_VIEW_HEIGHT));
+  }
+
+  /** Zoomed-out binocular view: the whole boat plus sea, matching the lens mask. */
+  private binoZoom() {
+    return (0.9 / K) * designZoom(this);
+  }
+
   // -------------------------------------------------------------------------
   // Main loop
   // -------------------------------------------------------------------------
 
   update(_t: number, dtMs: number) {
     const dt = dtMs / 1000;
-    this.sea.tilePositionX += this.seaSpeed * dt;
-    this.sea.tilePositionY = Math.sin(this.time.now / 1500) * 3 * K;
+    this.seaOffset += this.seaSpeed * dt;
+    this.sea.tilePositionX = Math.round(this.seaOffset);
+    this.sea.tilePositionY = Math.round(Math.sin(this.time.now / 1500) * 3 * K);
 
     // Encounter whales drift alongside
     this.encounter?.sprites.forEach((s) => (s.x += (this.seaSpeed < 20 * K ? 4 * K : -30 * K) * dt));
@@ -420,14 +451,12 @@ export class BoatScene extends Phaser.Scene {
     this.ui.setBinoculars(on);
     const cam = this.cameras.main;
     if (on) {
-      cam.stopFollow();
       cam.pan(this.boatW / 2, this.boatH / 2, 500, 'Sine.easeInOut');
-      cam.zoomTo(0.9 / K, 500);
+      cam.zoomTo(this.binoZoom(), 500);
       this.blowTimer = this.time.addEvent({ delay: 900, loop: true, callback: () => this.spawnDistantThing() });
     } else {
       this.blowTimer?.remove();
-      cam.zoomTo(WORLD_ZOOM, 400);
-      cam.startFollow(this.sam, true, 0.15, 0.15);
+      cam.zoomTo(this.worldZoom(), 400); // syncCamera resumes centering on Sam
     }
   }
 

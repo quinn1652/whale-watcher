@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { PALETTE, TEXT } from '../config';
+import { GAME_WIDTH, PALETTE, TEXT } from '../config';
 
 /** A chunky SNES-style menu button (used on full-screen menus/overlays). */
 export function makeButton(
@@ -23,9 +23,8 @@ export function makeButton(
 /** A floating message that fades out (screen-space). */
 export function toast(scene: Phaser.Scene, message: string, y = 90) {
   const t = scene.add
-    .text(scene.scale.width / 2, y, message, { ...TEXT.h2, fontSize: '14px', align: 'center', wordWrap: { width: 800 } })
+    .text(GAME_WIDTH / 2, y, message, { ...TEXT.h2, fontSize: '14px', align: 'center', wordWrap: { width: 800 } })
     .setOrigin(0.5)
-    .setScrollFactor(0)
     .setDepth(10000);
   scene.tweens.add({ targets: t, y: y - 20, alpha: 0, delay: 1600, duration: 600, onComplete: () => t.destroy() });
 }

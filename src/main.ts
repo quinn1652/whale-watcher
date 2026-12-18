@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import '@fontsource/press-start-2p';
-import { FONT, GAME_HEIGHT, GAME_WIDTH, PALETTE } from './config';
+import { FONT, PALETTE } from './config';
 import { BootScene } from './scenes/BootScene';
 import { TitleScene } from './scenes/TitleScene';
 import { BoatScene } from './scenes/BoatScene';
@@ -15,18 +15,18 @@ await document.fonts.load(`16px ${FONT.pixel}`);
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
-  width: GAME_WIDTH,
-  height: GAME_HEIGHT,
+  // Canvas matches the window 1:1 (in CSS pixels) so the browser never stretches
+  // it by a fractional amount — that stretching made scrolling pixel art shimmer.
+  width: window.innerWidth,
+  height: window.innerHeight,
   backgroundColor: PALETTE.uiPanel,
   // Nearest-neighbor scaling: keeps pixel art crisp at 3x zoom.
   pixelArt: true,
   roundPixels: true,
-  physics: { default: 'arcade', arcade: { debug: false } },
-  scale: {
-    // Fits any screen (laptop or phone) while keeping the aspect ratio.
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-  },
+  // fixedStep: false → physics steps every rendered frame, so movement stays smooth
+  // on 120Hz displays (a fixed 60Hz step made Sam move every other frame).
+  physics: { default: 'arcade', arcade: { debug: false, fixedStep: false } },
+  scale: { mode: Phaser.Scale.RESIZE },
   // Order matters: later scenes render on top (UI over Boat, Photo/Identify over UI).
   scene: [BootScene, TitleScene, BoatScene, UIScene, PhotoScene, IdentifyScene, SummaryScene],
 });

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { SCENES, TEXT } from '../config';
+import { fitToDesign } from '../ui/fit';
+import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { GameState } from '../state/GameState';
 import { makeButton, panel } from '../ui/widgets';
 
@@ -10,8 +11,9 @@ export class SummaryScene extends Phaser.Scene {
   }
 
   create() {
-    const { width, height } = this.scale;
-    this.add.tileSprite(0, 0, width / 2, height / 2, 'sea').setOrigin(0).setScale(2);
+    fitToDesign(this, { backdrop: PALETTE.seaDark });
+    const width = GAME_WIDTH, height = GAME_HEIGHT;
+    this.add.tileSprite(-width, -height, width * 1.5, height * 1.5, 'sea').setOrigin(0).setScale(2);
     panel(this, 40, 30, width - 80, height - 110);
     this.add.sprite(130, 200, 'sam', 'down0').setScale(3);
 

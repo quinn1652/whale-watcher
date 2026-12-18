@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { SCENES, TEXT } from '../config';
+import { fitToDesign } from '../ui/fit';
+import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { getWhale, type WhaleProfile } from '../data/whales';
 import { drawSky, drawWaterline, drawWhaleBack } from '../art/whaleArt';
 import { toast } from '../ui/widgets';
@@ -37,12 +38,13 @@ export class PhotoScene extends Phaser.Scene {
   }
 
   create(data: { whaleId: string }) {
+    fitToDesign(this, { backdrop: PALETTE.seaDark });
     this.whale = getWhale(data.whaleId);
     this.shotsLeft = SHOTS;
     this.best = 0;
     this.exposure = 0;
     this.finished = false;
-    const { width, height } = this.scale;
+    const width = GAME_WIDTH, height = GAME_HEIGHT;
 
     const sky = this.add.graphics();
     drawSky(sky, width, this.waterY);
@@ -66,7 +68,7 @@ export class PhotoScene extends Phaser.Scene {
     }
     vf.fillStyle(0xff4444, 1).fillCircle(0, 0, 3);
     this.viewfinder = this.add.container(width / 2, this.waterY - 40, [vf]);
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.viewfinder.setPosition(p.x, p.y));
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.viewfinder.setPosition(p.worldX, p.worldY));
 
     this.add.text(20, 16, 'GET THE FIN + SADDLE PATCH!', TEXT.body);
     this.shotsText = this.add.text(width - 20, 16, '', TEXT.body).setOrigin(1, 0);
@@ -79,7 +81,7 @@ export class PhotoScene extends Phaser.Scene {
   }
 
   private runSurfacings() {
-    const { width } = this.scale;
+    const width = GAME_WIDTH;
     const startX = Phaser.Math.Between(150, 350);
     const dir = Math.random() < 0.5 ? 1 : -1;
     const x0 = dir === 1 ? startX : width - startX;

@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
-import { PALETTE, SCENES, TEXT } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { LOCATIONS } from '../data/locations';
 import { ISLANDS, ellipsePoints, makeProjection, routePosition } from '../data/geo';
 import { GameState } from '../state/GameState';
 import { panel, toast } from '../ui/widgets';
+import { fitToDesign } from '../ui/fit';
 
 export interface DialogLine {
   speaker?: string;
@@ -29,7 +30,7 @@ export class UIScene extends Phaser.Scene {
   private holdBarBg!: Phaser.GameObjects.Rectangle;
   private boatDot!: Phaser.GameObjects.Arc;
   private projection = makeProjection({ x: 790, y: 44, w: 160, h: 150 });
-  private binoOverlay!: Phaser.GameObjects.Image;
+  private binoOverlay!: Phaser.GameObjects.Container;
   private binoHelp!: Phaser.GameObjects.Text;
 
   constructor() {
@@ -37,7 +38,8 @@ export class UIScene extends Phaser.Scene {
   }
 
   create() {
-    const { width } = this.scale;
+    fitToDesign(this);
+    const width = GAME_WIDTH;
     this.add.rectangle(0, 0, width, 30, PALETTE.uiPanel, 0.9).setOrigin(0);
     this.hudText = this.add.text(10, 9, '', TEXT.small);
 
@@ -47,7 +49,14 @@ export class UIScene extends Phaser.Scene {
     this.holdBarBg = this.add.rectangle(width / 2, 404, 160, 10, 0x000000, 0.6).setVisible(false);
     this.holdBar = this.add.rectangle(width / 2 - 80, 404, 0, 10, PALETTE.uiAccent).setOrigin(0, 0.5).setVisible(false);
 
-    this.binoOverlay = this.add.image(0, 0, 'binocular-mask').setOrigin(0).setVisible(false).setDepth(-1);
+    this.binoOverlay = this.add.container(0, 0, [
+      this.add.image(0, 0, 'binocular-mask').setOrigin(0),
+      // black beyond the design box so wide/tall windows are fully masked
+      this.add.rectangle(-GAME_WIDTH * 2, -GAME_HEIGHT * 2, GAME_WIDTH * 5, GAME_HEIGHT * 2, 0x000000, 0.92).setOrigin(0),
+      this.add.rectangle(-GAME_WIDTH * 2, GAME_HEIGHT, GAME_WIDTH * 5, GAME_HEIGHT * 2, 0x000000, 0.92).setOrigin(0),
+      this.add.rectangle(-GAME_WIDTH * 2, 0, GAME_WIDTH * 2, GAME_HEIGHT, 0x000000, 0.92).setOrigin(0),
+      this.add.rectangle(GAME_WIDTH, 0, GAME_WIDTH * 2, GAME_HEIGHT, 0x000000, 0.92).setOrigin(0),
+    ]).setVisible(false).setDepth(-1);
     this.binoHelp = this.add
       .text(width / 2, 510, 'Click a blow!   [E]/[ESC] lower binoculars', { ...TEXT.h2, fontSize: '12px' })
       .setOrigin(0.5)
@@ -121,7 +130,7 @@ export class UIScene extends Phaser.Scene {
   dialog(lines: DialogLine[], choices?: string[]): Promise<number> {
     this.busy = true;
     this.setPrompt(null);
-    const { width, height } = this.scale;
+    const width = GAME_WIDTH, height = GAME_HEIGHT;
     const boxY = height - 170;
     const objs: Phaser.GameObjects.GameObject[] = [panel(this, 20, boxY, width - 40, 160)];
     const speaker = this.add.text(44, boxY + 22, '', { ...TEXT.body, color: '#f2b134' });

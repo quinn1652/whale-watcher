@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { PALETTE, SCENES, TEXT } from '../config';
+import { fitToDesign } from '../ui/fit';
+import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { SPECIES_LABEL, WHALES, getWhale, type WhaleProfile } from '../data/whales';
 import { drawWaterline, drawWhaleBack } from '../art/whaleArt';
 import { GameState } from '../state/GameState';
@@ -19,8 +20,9 @@ export class IdentifyScene extends Phaser.Scene {
   }
 
   create(data: { whaleId: string; quality: number }) {
+    fitToDesign(this, { backdrop: PALETTE.uiPanel });
     const whale = getWhale(data.whaleId);
-    const { width, height } = this.scale;
+    const width = GAME_WIDTH, height = GAME_HEIGHT;
     this.add.rectangle(0, 0, width, height, PALETTE.uiPanel).setOrigin(0);
     this.add.text(width / 2, 28, 'WHO IS IT? CHECK THE ID GUIDE', TEXT.h2).setOrigin(0.5);
 
@@ -63,7 +65,7 @@ export class IdentifyScene extends Phaser.Scene {
   }
 
   private reveal(actual: WhaleProfile, guess: WhaleProfile, quality: number) {
-    const { width } = this.scale;
+    const width = GAME_WIDTH;
     const correct = actual.id === guess.id;
     GameState.photos.push({ whale: actual, quality, identifiedAs: guess.id, correct });
     if (correct) {

@@ -1,16 +1,21 @@
 // Global constants shared across scenes.
 
-/** Screen size (UI/overlay coordinates are laid out on this). */
+/**
+ * Design size: HUD, menus and overlays are laid out on this box, which is
+ * zoomed to fit the window (see ui/fit.ts). The canvas itself matches the window.
+ */
 export const GAME_WIDTH = 960;
 export const GAME_HEIGHT = 540;
 
-/**
- * Pixel density of the world art. At 2, tiles are 32px and characters 32x48,
- * shown at 1.5x zoom — same framing as 16px tiles at 3x, but twice the detail.
- */
+/** Pixel density of the world art. At 2, tiles are 32px and characters 32x48. */
 export const ART_SCALE = 2;
 export const TILE = 16 * ART_SCALE;
-export const WORLD_ZOOM = 3 / ART_SCALE;
+/**
+ * Roughly how many world pixels tall the boat view should be. The actual camera
+ * zoom is the nearest WHOLE number for the window size — fractional zoom makes
+ * pixel art shimmer while scrolling.
+ */
+export const WORLD_VIEW_HEIGHT = 300;
 /** Character sprite frame size. */
 export const CHAR_W = 16 * ART_SCALE;
 export const CHAR_H = 24 * ART_SCALE;
