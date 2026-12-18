@@ -49,6 +49,9 @@ export async function playthrough(browser, base) {
   await page.keyboard.press('Enter'); await sleep(300);
   await page.keyboard.press('Enter'); await sleep(400);
 
+  // Random seasick guests can leave a puddle by Sam, which would make [E] mop instead.
+  await boat(`b.messes.forEach((m) => m.destroy()); b.messes = [];`);
+  await sleep(100);
   await page.keyboard.press('e');
   await sleep(2500);
   const photoActive = await page.evaluate(`window.__game.scene.isActive('Photo')`);
@@ -244,5 +247,51 @@ export async function catalog(browser, base) {
   check(ok, 'ID reveal for Jack shows his fact and his mom');
   await sleep(300);
   await shot(page, 'id-jack-reveal');
+  await page.close();
+}
+
+/**
+ * Photo close-up: a family surfaces at different distances, special behaviors (breach,
+ * spy-hop, hunting, lunge) render, and location wildlife shows up.
+ */
+export async function photo(browser, base) {
+  const scene = (fn) => `(() => { const s = window.__game.scene.getScene('Photo'); ${fn} })()`;
+  let page = await openPage(browser, base, '?scene=Photo&whaleId=J35');
+  await page.evaluate(`window.__game.scene.getScene('Photo')`);
+  await sleep(2600);
+  const g = await page.evaluate(scene(`return { n: s.whales.length, waters: [...new Set(s.whales.map((w) => w.water))].length, up: s.whales.filter((w) => w.mode !== 'under').length, maxScale: Math.max(...s.whales.map((w) => w.scale)) };`));
+  check(g.n >= 3, `J35 surfaces with her family (${g.n} whales)`);
+  check(g.waters >= 2, `whales are at different distances (${g.waters} water lines)`);
+  check(g.up >= 2, `several whales surface together (${g.up} up)`);
+  check(g.maxScale <= 0.75, `whales are smaller than the old full-size close-up (max scale ${g.maxScale})`);
+  await shot(page, 'photo-group');
+
+  await page.evaluate(scene(`const w = s.whales.find((w) => w.mode === 'under') ?? s.whales[1]; w.mode = 'under'; w.c > 0; s.surface(w, 'breach');`));
+  await sleep(800);
+  await shot(page, 'photo-breach');
+  await page.evaluate(scene(`const w = s.whales.filter((w) => w.mode === 'under').sort((a, b) => b.c - a.c)[0] ?? s.whales[0]; w.mode = 'under'; s.surface(w, 'spyhop');`));
+  await sleep(1600);
+  await shot(page, 'photo-spyhop');
+  await page.close();
+
+  // Bigg's hunt (seal) at a spot with seals and eagles.
+  page = await openPage(browser, base, '?scene=Photo&whaleId=T65A');
+  await sleep(500);
+  await page.evaluate(scene(`s.whales.forEach((w) => { w.mode = 'under'; w.img.setVisible(false); }); s.hunt();`));
+  await sleep(1800);
+  const h = await page.evaluate(scene(`return { seal: s.critters.some((c) => c.kind === 'seal'), quick: s.whales.filter((w) => w.mode === 'quick').length };`));
+  check(h.seal && h.quick >= 1, `Bigg's hunt: a seal flees and the family makes quick surfacings (${JSON.stringify(h)})`);
+  await shot(page, 'photo-hunt');
+  await page.close();
+
+  // Humpback lunge with diving gulls, plus wildlife from the current location.
+  page = await openPage(browser, base, '?scene=Photo&whaleId=BCY0324');
+  await sleep(300);
+  await page.evaluate(`(() => { window.__game.scene.getScene('Photo'); })()`);
+  await page.evaluate(scene(`s.whales.forEach((w) => { w.mode = 'under'; }); s.surface(s.whales[0], 'lunge'); s.flyBy('gull', 'gull'); s.popUp('seal', 'harbor seal'); s.porpoises('harbor porpoise'); s.floater('puffin', 'tufted puffin');`));
+  await sleep(900);
+  const kinds = await page.evaluate(scene(`return [...new Set(s.critters.map((c) => c.kind))];`));
+  check(['gull', 'seal', 'porpoise', 'puffin'].every((k) => kinds.includes(k)), `wildlife renders (${kinds.join(', ')})`);
+  await shot(page, 'photo-lunge-wildlife');
   await page.close();
 }

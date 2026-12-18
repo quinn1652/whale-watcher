@@ -100,7 +100,7 @@ function toProfile(r: RosterEntry): WhaleProfile {
     sex: c.sex === '?' ? 'unknown' : c.sex,
     birthYear: c.born,
     features: r.features,
-    fact: r.fact ?? c.fact ?? c.notes[0] ?? `${SPECIES_LABEL[c.species]}.`,
+    fact: r.fact ?? c.fact ?? c.notes[0] ?? `${c.names[0] ?? c.id} is part of the ${c.group}.`,
     verified: false,
     catalog: c,
   };
@@ -117,8 +117,38 @@ export function whalesBySpecies(species: Species): WhaleProfile[] {
   return WHALES.filter((w) => w.species === species);
 }
 
+/**
+ * Roster whale by ID, or — for any other catalog whale (a roster whale's family member who
+ * surfaced in the photo) — a profile with a stand-in fin generated from its age, sex and
+ * ecotype. Generated fins are seeded by ID, so the same whale always looks the same.
+ */
 export function getWhale(id: string): WhaleProfile {
   const w = WHALES.find((x) => x.id === id) ?? WHALES.find((x) => findWhale(id) === x.catalog);
-  if (!w) throw new Error(`Unknown whale ${id}`);
-  return w;
+  if (w) return w;
+  const c = findWhale(id);
+  if (!c) throw new Error(`Unknown whale ${id}`);
+  return toProfile({ id: c.species === 'biggs' ? spokenId(c.id) : c.id, features: standInFin(c) });
+}
+
+/** In-game year, for ages (whales born this year are calves). */
+export const GAME_YEAR = 2026;
+
+/** Rough fin for a whale with no hand-tuned features: tall for adult males, small for calves. */
+export function standInFin(c: CatalogWhale): FinFeatures {
+  let seed = [...c.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  const r = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+  const age = c.born ? GAME_YEAR - c.born : 20;
+  const orca = c.species === 'srkw' || c.species === 'biggs';
+  if (!orca) return { height: 0.2 + r() * 0.1, hook: 0.5 + r() * 0.2, roundTip: 0.3, nicks: r() < 0.5 ? [0.3 + r() * 0.4] : [], saddle: 'none', saddleBrightness: 0 };
+  const adultMale = c.sex === 'M' && age >= 15;
+  const height = age < 3 ? 0.25 : adultMale ? 0.85 + r() * 0.15 : c.sex === 'M' && age >= 10 ? 0.6 + r() * 0.15 : 0.42 + r() * 0.12;
+  const nicks = Array.from({ length: Math.floor(r() * (age > 10 ? 3 : 1.5)) }, () => 0.2 + r() * 0.6);
+  return {
+    height,
+    hook: adultMale ? r() * 0.1 : 0.15 + r() * 0.3,
+    roundTip: c.species === 'srkw' ? 0.45 + r() * 0.4 : r() * 0.2,
+    nicks,
+    saddle: c.species === 'srkw' && r() < 0.5 ? 'open' : 'closed',
+    saddleBrightness: 0.55 + r() * 0.4,
+  };
 }

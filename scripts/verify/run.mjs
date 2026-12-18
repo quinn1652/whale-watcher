@@ -20,6 +20,7 @@ const CHECKS = {
   map: checks.map,
   dialog: checks.dialog,
   catalog: checks.catalog,
+  photo: checks.photo,
 };
 
 const args = process.argv.slice(2);

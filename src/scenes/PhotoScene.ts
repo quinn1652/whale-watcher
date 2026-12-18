@@ -1,39 +1,85 @@
 import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
-import { getWhale, type WhaleProfile } from '../data/whales';
-import { CLOSEUP_PX, paintSea, paintSky, paintSplash, whaleTexture } from '../art/whaleArt';
+import { GAME_YEAR, getWhale, type WhaleProfile } from '../data/whales';
+import { travelCompanions } from '../data/catalog';
+import { getLocation } from '../data/geo';
+import { CLOSEUP_PX, paintSea, paintSky, splashTexture, uprightWhaleTexture, whaleTexture, type WhaleTex } from '../art/whaleArt';
+import { singular, wildlifeKind, wildlifeTextures, type WildlifeKind } from '../art/wildlifeArt';
 import { canvasTexture } from '../art/pixelKit';
+import { GameState } from '../state/GameState';
 import { toast } from '../ui/widgets';
 
 /**
  * PHOTO-ID (overlay launched from the boat rail; the BoatScene is paused underneath).
  * This is the one deliberate "close-up" view: looking through Sam's camera.
  *
- * The whale surfaces a few times then takes a long dive.
- * Move the viewfinder with the mouse and click (or press SPACE) to take a photo.
- * Photo quality = how much of the fin + saddle patch is out of the water
- *               × how centered the whale is in the frame.
- * Best shot goes to the Identify scene.
+ * The encounter's whale surfaces with its family (from the catalog), each at its own
+ * distance: farther whales are smaller and surface higher up, near the horizon. Orcas
+ * breathe in loose waves: a slow rise, a roll at the surface with a blow, then a sink.
+ * Now and then someone breaches, spy-hops, lunge-feeds or the group hunts. Gulls, seals,
+ * porpoises and seabirds from the current location wander through.
  *
- * TODO ideas: zoom lens, focus lag, spray/glare, passengers' heads in the way,
- * surfacing patterns that differ by species (humpback fluke-up dive = fluke ID shot!).
+ * Move the viewfinder with the mouse and click (or press SPACE) to take a photo.
+ * Photo quality = how much fin + saddle is out of the water × how centered it is × how
+ * close the whale is. The best shot of any whale goes to the Identify scene.
  */
-const SURFACINGS = 4;
-const SHOTS = 6;
-const SURFACE_MS = 2200;
+const SHOTS = 8;
+const SESSION_MS = 45_000;
+const HORIZON = 300;
+const S = CLOSEUP_PX;
+const snap = (v: number) => Math.round(v / S) * S;
+const smooth = (t: number) => t * t * (3 - 2 * t);
+
+/** Water line on screen for a whale at closeness c (0 = near the horizon, 1 = nearest allowed). */
+const waterAt = (c: number) => HORIZON + 14 + c * 150;
+
+type Mode = 'under' | 'surface' | 'quick' | 'breach' | 'spyhop' | 'lunge';
+
+interface PhotoWhale {
+  profile: WhaleProfile;
+  /** 0 = far away, 1 = as close as they come. */
+  c: number;
+  water: number;
+  scale: number;
+  side: WhaleTex;
+  up: { key: string; w: number; h: number; originX: number; originY: number };
+  img: Phaser.GameObjects.Image;
+  foam: Phaser.GameObjects.Image;
+  /** Fin base x (design px); the whale drifts along `dir` the whole time. */
+  x: number;
+  dir: 1 | -1;
+  speed: number;
+  mode: Mode;
+  t0: number;
+  dur: number;
+  blown: boolean;
+  /** How much of the fin + saddle is out of the water right now (0..1). */
+  e: number;
+  /** Behavior bonus already awarded for this surfacing. */
+  bonusTaken: boolean;
+}
+
+interface Critter {
+  kind: WildlifeKind;
+  name: string;
+  img: Phaser.GameObjects.Image;
+}
 
 export class PhotoScene extends Phaser.Scene {
   private whale!: WhaleProfile;
-  private whaleObj!: Phaser.GameObjects.Image;
-  private splash!: Phaser.GameObjects.Image;
+  private whales: PhotoWhale[] = [];
+  private critters: Critter[] = [];
   private viewfinder!: Phaser.GameObjects.Container;
-  private exposure = 0;
+  /** The encounter whale's current exposure (read by `npm run verify`). */
+  exposure = 0;
   private shotsLeft = SHOTS;
-  private best = 0;
+  private best = new Map<string, number>();
+  private photographed = new Set<string>();
   private shotsText!: Phaser.GameObjects.Text;
-  private waterY = 330;
   private finished = false;
+  private hunted = false;
+  private startedAt = 0;
 
   constructor() {
     super(SCENES.Photo);
@@ -42,26 +88,26 @@ export class PhotoScene extends Phaser.Scene {
   create(data: { whaleId: string }) {
     fitToDesign(this, { backdrop: PALETTE.seaDark });
     this.whale = getWhale(data.whaleId);
+    this.whales = [];
+    this.critters = [];
     this.shotsLeft = SHOTS;
-    this.best = 0;
+    this.best = new Map();
+    this.photographed = new Set();
     this.exposure = 0;
     this.finished = false;
+    this.hunted = false;
+    this.startedAt = this.time.now;
     const width = GAME_WIDTH, height = GAME_HEIGHT;
 
     // Backdrops are painted at art resolution and shown at CLOSEUP_PX (matches the boat's pixel size).
-    const S = CLOSEUP_PX;
-    const skyH = this.waterY / S, seaH = (height - this.waterY) / S;
-    if (!this.textures.exists('photo-sky')) canvasTexture(this, 'photo-sky', width / S, skyH, (ctx) => paintSky(ctx, 0, 0, width / S, skyH, 7));
-    if (!this.textures.exists('photo-sea')) canvasTexture(this, 'photo-sea', width / S, seaH, (ctx) => paintSea(ctx, 0, 0, width / S, seaH, 11));
-    if (!this.textures.exists('photo-splash')) canvasTexture(this, 'photo-splash', 90, 12, (ctx) => paintSplash(ctx, 45, 8, 44, 6));
-    this.add.image(0, 0, 'photo-sky').setOrigin(0).setScale(S);
+    const skyH = HORIZON / S, seaH = (height - HORIZON) / S;
+    if (!this.textures.exists('photo-sky2')) canvasTexture(this, 'photo-sky2', width / S, skyH, (ctx) => paintSky(ctx, 0, 0, width / S, skyH, 7));
+    if (!this.textures.exists('photo-sea2')) canvasTexture(this, 'photo-sea2', width / S, seaH, (ctx) => paintSea(ctx, 0, 0, width / S, seaH, 11));
+    this.add.image(0, 0, 'photo-sky2').setOrigin(0).setScale(S).setDepth(-20);
+    this.add.image(0, HORIZON, 'photo-sea2').setOrigin(0).setScale(S).setDepth(-10);
 
-    const tex = whaleTexture(this, this.whale.id, this.whale.species, this.whale.features, 1);
-    this.whaleObj = this.add.image(-400, this.waterY + 200, tex.key).setOrigin(tex.originX, tex.originY).setScale(S);
-
-    this.add.image(0, this.waterY, 'photo-sea').setOrigin(0).setScale(S);
-    // Foam where the whale breaks the surface
-    this.splash = this.add.image(-400, this.waterY, 'photo-splash').setOrigin(0.5, 0.75).setScale(S).setAlpha(0);
+    this.spawnGroup();
+    this.startWildlife();
 
     // Viewfinder brackets: chunky pixel corners + red focus dot.
     const vf = this.add.graphics();
@@ -74,67 +120,449 @@ export class PhotoScene extends Phaser.Scene {
       vf.fillStyle(0xffffff, 0.95).fillRect(hx, by, L, T).fillRect(bx, vy, T, L);
     }
     vf.fillStyle(0xff4444, 1).fillRect(-S, -S, 2 * S, 2 * S);
-    this.viewfinder = this.add.container(width / 2, this.waterY - 40, [vf]);
+    this.viewfinder = this.add.container(width / 2, HORIZON + 20, [vf]).setDepth(5000);
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.viewfinder.setPosition(p.worldX, p.worldY));
 
-    this.add.text(20, 16, 'GET THE FIN + SADDLE PATCH!', { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 });
-    this.shotsText = this.add.text(width - 20, 16, '', { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setOrigin(1, 0);
+    this.add.text(20, 16, 'GET THE FIN + SADDLE PATCH!', { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setDepth(6000);
+    this.shotsText = this.add.text(width - 20, 16, '', { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setOrigin(1, 0).setDepth(6000);
     this.updateShots();
 
     this.input.on('pointerdown', () => this.snap());
     this.input.keyboard?.on('keydown-SPACE', () => this.snap());
 
-    this.runSurfacings();
+    this.scheduleWave(500, true);
+    this.time.delayedCall(SESSION_MS, () => this.finish());
   }
 
-  private runSurfacings() {
-    const width = GAME_WIDTH;
-    const startX = Phaser.Math.Between(150, 350);
-    const dir = Math.random() < 0.5 ? 1 : -1;
-    const x0 = dir === 1 ? startX : width - startX;
-    let i = 0;
-    const next = () => {
-      if (i >= SURFACINGS || this.finished) return this.finish();
-      const x = x0 + dir * i * 150;
-      this.whaleObj.setPosition(x, this.waterY + 200);
-      this.tweens.addCounter({
-        from: 0,
-        to: Math.PI,
-        duration: SURFACE_MS,
-        delay: Phaser.Math.Between(400, 1400),
-        onUpdate: (tw) => {
-          const t = tw.getValue() ?? 0;
-          this.exposure = Math.sin(t);
-          // At peak the saddle patch (just below the fin base) clears the water.
-          // Snap to the art-pixel grid so the sprite never lands between pixels.
-          const snap = (v: number) => Math.round(v / CLOSEUP_PX) * CLOSEUP_PX;
-          this.whaleObj.y = snap(this.waterY - 28 + (1 - this.exposure) * 240);
-          this.whaleObj.x = snap(x + dir * (t / Math.PI) * 60);
-          this.splash.setPosition(this.whaleObj.x, this.waterY).setAlpha(Math.min(1, this.exposure * 1.5));
-        },
+  // -------------------------------------------------------------------------
+  // Whales
+  // -------------------------------------------------------------------------
+
+  private spawnGroup() {
+    const family = travelCompanions(this.whale.catalog.id).slice(0, 4).map((c) => getWhale(c.id));
+    const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+    const members = [this.whale, ...family];
+    members.forEach((p, i) => {
+      // The subject is at a decent distance; family members are spread nearer and farther.
+      const c = i === 0 ? Phaser.Math.FloatBetween(0.3, 0.8) : Phaser.Math.FloatBetween(0.05, 0.85);
+      const age = p.birthYear ? GAME_YEAR - p.birthYear : 20;
+      const size = age <= 2 ? 0.55 : age <= 6 ? 0.75 : 1;
+      const scale = Math.round((0.3 + 0.42 * c) * size * 20) / 20;
+      const side = whaleTexture(this, p.id, p.species, p.features, scale);
+      const up = uprightWhaleTexture(this, side);
+      const spread = 480 / Math.max(1, members.length - 1);
+      const x0 = members.length === 1 ? 420 : 200 + i * spread + Phaser.Math.Between(-40, 40);
+      const x = dir === 1 ? x0 : GAME_WIDTH - x0;
+      const water = snap(waterAt(c));
+      const img = this.add.image(x, water + 300, side.key).setScale(S).setVisible(false).setFlipX(dir === 1).setDepth(c * 100);
+      const foam = this.add.image(x, water, splashTexture(this, 34 * scale, 4 * scale + 2)).setOrigin(0.5, 0.7).setScale(S).setAlpha(0).setDepth(c * 100 + 0.5);
+      this.whales.push({
+        profile: p, c, water, scale, side, up, img, foam, x, dir, speed: Phaser.Math.FloatBetween(5, 9) * (0.6 + c * 0.6),
+        mode: 'under', t0: 0, dur: 1, blown: false, e: 0, bonusTaken: false,
+      });
+    });
+  }
+
+  /** The group comes up to breathe: most of them surface within a couple of seconds. */
+  private scheduleWave(delay: number, first = false) {
+    this.time.delayedCall(delay, () => {
+      if (this.finished) return;
+      this.whales.forEach((w, i) => {
+        if (w.mode !== 'under') return;
+        if (!first && Math.random() > 0.85) return; // somebody's still down
+        this.time.delayedCall(first && i === 0 ? 0 : Phaser.Math.Between(0, 1800), () => {
+          // The very first surfacing of the subject is always a plain one (a fair first chance).
+          this.surface(w, first && i === 0 ? 'surface' : this.pickMode(w));
+        });
+      });
+      // Hunting happens once in a while, partway through.
+      if (!this.hunted && this.time.now - this.startedAt > 12_000 && Math.random() < this.huntOdds()) this.time.delayedCall(2500, () => this.hunt());
+      this.scheduleWave(Phaser.Math.Between(7500, 10500));
+    });
+  }
+
+  private pickMode(w: PhotoWhale): Mode {
+    const b = w.profile.catalog.behaviors;
+    const age = w.profile.birthYear ? GAME_YEAR - w.profile.birthYear : 20;
+    const humpback = w.profile.species === 'humpback';
+    const odds: [Mode, number][] = [
+      ['breach', 0.04 + (b.includes('breacher') ? 0.25 : 0) + (b.includes('boat-showoff') ? 0.2 : 0) + (age <= 6 ? 0.06 : 0)],
+      ['spyhop', humpback ? 0.03 : 0.06],
+      ['lunge', humpback ? 0.12 : 0],
+    ];
+    let r = Math.random();
+    for (const [m, p] of odds) {
+      if (r < p) return m;
+      r -= p;
+    }
+    return 'surface';
+  }
+
+  private huntOdds() {
+    return { biggs: 0.45, srkw: 0.35, humpback: 0.4, gray: 0, minke: 0.2 }[this.whale.species];
+  }
+
+  /** `force` interrupts whatever the whale is doing (the hunt takes priority over breathing). */
+  private surface(w: PhotoWhale, mode: Mode, force = false) {
+    if (this.finished || (w.mode !== 'under' && !force)) return;
+    if (w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge') return; // let a show finish
+    w.mode = mode;
+    w.t0 = this.time.now;
+    w.dur = { under: 1, surface: Phaser.Math.Between(4800, 5800), quick: 1600, breach: 1900, spyhop: 4200, lunge: 2400 }[mode];
+    w.blown = false;
+    w.bonusTaken = false;
+    const upright = mode === 'spyhop' || mode === 'lunge';
+    w.img.setVisible(true).setAngle(0);
+    if (upright) w.img.setTexture(w.up.key).setOrigin(0.5, 0); // centered: the narrow upright texture is mostly body, and this survives flipX
+    else if (mode === 'breach') w.img.setTexture(w.side.key).setOrigin(w.side.bodyOriginX, w.side.bodyOriginY).setCrop();
+    else w.img.setTexture(w.side.key).setOrigin(w.side.originX, w.side.originY);
+
+    if (mode === 'breach' || mode === 'lunge') this.bigSplash(w.x, w.water, w.scale, w.c);
+    if (mode === 'breach') toast(this, w === this.whales[0] || w.c > 0.5 ? 'BREACH!' : 'A breach out there!', 120);
+    if (mode === 'spyhop') toast(this, 'Spy-hop! Someone\'s checking us out.', 120);
+    if (mode === 'lunge') {
+      toast(this, 'Lunge feeding!', 120);
+      this.gullsDive(w.x, w.water, 4);
+    }
+  }
+
+  update() {
+    const dt = this.game.loop.delta / 1000;
+    for (const w of this.whales) {
+      w.x += w.dir * w.speed * dt;
+      if (w.mode === 'under') {
+        w.e = 0;
+        continue;
+      }
+      const t = Math.min(1, (this.time.now - w.t0) / w.dur);
+      const facing = w.dir === 1 ? 1 : -1; // +1 = head to the right
+      const finH = w.side.finH * S;
+
+      if (w.mode === 'surface' || w.mode === 'quick') {
+        // Rise → roll along the surface (blow!) → sink.
+        const r = w.mode === 'quick' ? 0.3 : 0.24, f = w.mode === 'quick' ? 0.6 : 0.7;
+        w.e = t < r ? smooth(t / r) : t < f ? 1 : 1 - smooth((t - f) / (1 - f));
+        if (!w.blown && t >= r) {
+          w.blown = true;
+          this.blow(w.x + facing * 140 * w.scale, w.water, w.scale);
+        }
+        const bob = t >= r && t < f ? Math.sin((t - r) * 18) * 1.5 : 0;
+        const baseY = w.water + (1 - w.e) * (finH + 8) - w.e * 20 * w.scale + bob;
+        w.img.setPosition(snap(w.x), snap(baseY));
+        this.cropTo(w.img, w.side.h, baseY - w.side.originY * w.side.h * S, w.water);
+        w.foam.setPosition(snap(w.x), w.water).setAlpha(w.e > 0.05 ? Math.min(1, w.e * 1.4) : 0);
+      } else if (w.mode === 'breach') {
+        // Launch nose-up out of the water, arc over, crash down on the side.
+        const lift = Math.sin(Math.PI * t);
+        w.e = lift;
+        const y = w.water + 30 * w.scale - lift * 150 * w.scale;
+        w.img.setPosition(snap(w.x + facing * 70 * w.scale * t), snap(y)).setAngle(-facing * Phaser.Math.Linear(60, -25, t));
+        w.foam.setAlpha(0);
+        if (t >= 0.85 && !w.blown) {
+          w.blown = true; // reuse as "re-entry splash done"
+          this.bigSplash(w.x + facing * 70 * w.scale, w.water, w.scale * 1.3, w.c);
+          this.cameras.main.shake(180, 0.003);
+        }
+      } else {
+        // Spy-hop (slow, head and eye patch up) or lunge (fast, high, then falls back).
+        const rise = w.mode === 'lunge' ? 150 * w.scale : 115 * w.scale;
+        const a = w.mode === 'lunge' ? 0.25 : 0.3, hold = w.mode === 'lunge' ? 0.45 : 0.75;
+        const k = t < a ? smooth(t / a) : t < hold ? 1 : 1 - smooth((t - hold) / (1 - hold));
+        w.e = 0.15 * k; // the fin stays underwater: not an ID shot
+        const top = w.water - k * rise;
+        w.img.setPosition(snap(w.x), snap(top));
+        this.cropTo(w.img, w.up.h, top, w.water);
+        w.foam.setPosition(snap(w.x), w.water).setAlpha(k > 0.05 ? 1 : 0);
+      }
+
+      if (t >= 1) {
+        w.mode = 'under';
+        w.e = 0;
+        w.img.setVisible(false).setAngle(0).setCrop();
+        w.foam.setAlpha(0);
+      }
+    }
+    this.exposure = this.whales[0]?.mode === 'surface' || this.whales[0]?.mode === 'quick' ? this.whales[0].e : 0;
+  }
+
+  /** Show only the rows of an image that are above its water line. */
+  private cropTo(img: Phaser.GameObjects.Image, texH: number, imgTop: number, water: number) {
+    const rows = Phaser.Math.Clamp(Math.ceil((water - imgTop) / S), 0, texH);
+    img.setCrop(0, 0, img.frame.width, rows);
+  }
+
+  private blow(x: number, water: number, scale: number) {
+    const key = splashTexture(this, 4 + 5 * scale, 6 + 10 * scale);
+    const p = this.add.image(snap(x), water - 4, key).setOrigin(0.5, 1).setScale(S).setAlpha(0.85).setDepth(4000);
+    this.tweens.add({ targets: p, y: p.y - 30 * scale, alpha: 0, scaleY: S * 1.3, duration: 1300, onComplete: () => p.destroy() });
+  }
+
+  private bigSplash(x: number, water: number, scale: number, c: number) {
+    const key = splashTexture(this, 40 * scale + 6, 14 * scale + 4);
+    const s = this.add.image(snap(x), water + 4, key).setOrigin(0.5, 0.85).setScale(S).setDepth(c * 100 + 0.8);
+    this.tweens.add({ targets: s, y: s.y - 10 * scale, alpha: 0, delay: 350, duration: 900, onComplete: () => s.destroy() });
+  }
+
+  // -------------------------------------------------------------------------
+  // Hunting: Bigg's chase a seal, Residents chase salmon, humpbacks lunge on bait.
+  // -------------------------------------------------------------------------
+
+  private hunt() {
+    if (this.finished || this.hunted) return;
+    this.hunted = true;
+    const hunters = this.whales.filter((w) => w.profile.species === this.whale.species && (w.mode === 'under' || w.mode === 'surface'));
+    if (!hunters.length) return;
+    const lead = hunters[0];
+    const species = this.whale.species;
+
+    if (species === 'humpback' || species === 'minke') {
+      this.gullsDive(lead.x + lead.dir * 60, lead.water, 6);
+      toast(this, 'Gulls are diving: there\'s bait fish here!', 150);
+      this.time.delayedCall(1800, () => this.surface(lead, 'lunge'));
+      return;
+    }
+
+    if (species === 'biggs') {
+      // A harbor seal pops up, panics and runs; the family closes in with splashy, quick surfacings.
+      toast(this, 'They\'re hunting! A harbor seal is in big trouble…', 150);
+      const prey = this.critter('seal', 'harbor seal', lead.x + lead.dir * 160, Phaser.Math.Clamp(lead.c + 0.05, 0, 1));
+      this.tweens.add({ targets: prey.img, alpha: 1, duration: 300 });
+      this.tweens.add({ targets: prey.img, x: prey.img.x + lead.dir * 180, duration: 5200, ease: 'Sine.easeIn' });
+      for (let k = 0; k < 5; k++) {
+        this.time.delayedCall(400 + k * 1000, () => {
+          this.smallSplash(prey.img.x, prey.img.y);
+          prey.img.setAlpha(k % 2 ? 1 : 0.3);
+        });
+      }
+      hunters.forEach((w, i) => this.time.delayedCall(600 + i * 450, () => this.surface(w, 'quick', true)));
+      hunters.slice(0, 2).forEach((w, i) => this.time.delayedCall(2600 + i * 500, () => {
+        w.x = prey.img.x - w.dir * 40;
+        this.surface(w, 'quick', true);
+      }));
+      this.time.delayedCall(5400, () => {
+        this.bigSplash(prey.img.x, prey.img.y, lead.scale, lead.c);
+        this.removeCritter(prey);
+        toast(this, '…and the seal is gone. Nature is metal.', 150);
+      });
+      return;
+    }
+
+    // Residents: salmon leap ahead of the chasing whales.
+    toast(this, 'They\'re chasing salmon!', 150);
+    for (let k = 0; k < 3; k++) {
+      this.time.delayedCall(300 + k * 1300, () => this.salmonLeap(lead.x + lead.dir * (90 + k * 40), lead.water, lead.dir));
+    }
+    hunters.slice(0, 3).forEach((w, i) => this.time.delayedCall(700 + i * 900, () => this.surface(w, 'quick', true)));
+  }
+
+  private salmonLeap(x: number, water: number, dir: 1 | -1) {
+    const [key] = wildlifeTextures(this, 'salmon');
+    const fish = this.add.image(x, water, key).setScale(S).setFlipX(dir === 1).setDepth(4500);
+    const crit: Critter = { kind: 'salmon', name: 'salmon', img: fish };
+    this.critters.push(crit);
+    this.smallSplash(x, water);
+    this.tweens.addCounter({
+      from: 0, to: 1, duration: 750,
+      onUpdate: (tw) => {
+        const t = tw.getValue() ?? 0;
+        fish.setPosition(snap(x + dir * 50 * t), snap(water - Math.sin(Math.PI * t) * 46)).setAngle(dir * (-50 + 100 * t));
+      },
+      onComplete: () => {
+        this.smallSplash(fish.x, water);
+        this.removeCritter(crit);
+      },
+    });
+  }
+
+  private smallSplash(x: number, y: number) {
+    const s = this.add.image(snap(x), y + 2, splashTexture(this, 7, 3)).setOrigin(0.5, 0.8).setScale(S).setDepth(4600);
+    this.tweens.add({ targets: s, alpha: 0, y: s.y - 4, duration: 600, onComplete: () => s.destroy() });
+  }
+
+  // -------------------------------------------------------------------------
+  // Wildlife
+  // -------------------------------------------------------------------------
+
+  private startWildlife() {
+    const names = new Map<WildlifeKind, string>([['gull', 'gull']]);
+    for (const n of getLocation(GameState.locationKey)?.wildlife ?? []) {
+      const k = wildlifeKind(n);
+      if (k && !names.has(k)) names.set(k, singular(n));
+    }
+    const loop = (min: number, max: number, fn: () => void) => {
+      const go = () => this.time.delayedCall(Phaser.Math.Between(min, max), () => {
+        if (this.finished) return;
+        fn();
+        go();
+      });
+      go();
+    };
+    loop(2500, 6000, () => this.flyBy('gull', 'gull'));
+    if (names.has('eagle')) this.time.delayedCall(Phaser.Math.Between(6000, 16000), () => this.flyBy('eagle', names.get('eagle')!));
+    for (const k of ['seal', 'sealion'] as const) {
+      if (names.has(k)) loop(5000, 11000, () => this.popUp(k, names.get(k)!));
+    }
+    if (names.has('porpoise')) loop(9000, 15000, () => this.porpoises(names.get('porpoise')!));
+    for (const k of ['murre', 'puffin'] as const) {
+      if (!names.has(k)) continue;
+      for (let i = 0; i < Phaser.Math.Between(2, 4); i++) this.floater(k, names.get(k)!);
+    }
+  }
+
+  private critter(kind: WildlifeKind, name: string, x: number, c: number) {
+    const [key] = wildlifeTextures(this, kind);
+    const img = this.add.image(snap(x), snap(waterAt(c)) + 2, key).setOrigin(0.5, 1).setScale(S).setAlpha(0).setDepth(c * 100 + 0.2);
+    const crit = { kind, name, img };
+    this.critters.push(crit);
+    return crit;
+  }
+
+  private removeCritter(c: Critter) {
+    this.critters = this.critters.filter((x) => x !== c);
+    this.tweens.killTweensOf(c.img);
+    c.img.destroy();
+  }
+
+  private flyBy(kind: 'gull' | 'eagle', name: string) {
+    const frames = wildlifeTextures(this, kind);
+    const ltr = Math.random() < 0.5;
+    const y = kind === 'eagle' ? Phaser.Math.Between(50, 120) : Phaser.Math.Between(50, HORIZON + 30);
+    const img = this.add.image(ltr ? -30 : GAME_WIDTH + 30, y, frames[0]).setScale(S).setFlipX(ltr).setDepth(4800);
+    const crit: Critter = { kind, name, img };
+    this.critters.push(crit);
+    let f = 0;
+    const flap = this.time.addEvent({ delay: kind === 'eagle' ? 700 : 200, loop: true, callback: () => img.active && img.setTexture(frames[++f % frames.length]) });
+    const speed = kind === 'eagle' ? 35 : Phaser.Math.Between(55, 95);
+    this.tweens.add({
+      targets: img, x: ltr ? GAME_WIDTH + 30 : -30, y: y + Phaser.Math.Between(-30, 30),
+      duration: ((GAME_WIDTH + 60) / speed) * 1000,
+      onComplete: () => {
+        flap.remove();
+        this.removeCritter(crit);
+      },
+    });
+  }
+
+  /** A seal or sea lion head pops up, looks around, and sinks again. */
+  private popUp(kind: 'seal' | 'sealion', name: string) {
+    const crit = this.critter(kind, name, Phaser.Math.Between(80, GAME_WIDTH - 80), Phaser.Math.FloatBetween(0.1, 0.9));
+    crit.img.setFlipX(Math.random() < 0.5);
+    const y = crit.img.y;
+    crit.img.y = y + 8;
+    this.tweens.add({ targets: crit.img, alpha: 1, y, duration: 500 });
+    this.tweens.add({ targets: crit.img, y: y - S, yoyo: true, repeat: 3, duration: 700, delay: 500 });
+    this.time.delayedCall(Phaser.Math.Between(3500, 6000), () => {
+      if (!crit.img.active) return;
+      this.tweens.add({ targets: crit.img, alpha: 0, y: y + 8, duration: 500, onComplete: () => crit.img.active && this.removeCritter(crit) });
+    });
+  }
+
+  /** Two or three porpoises roll through fast ("puff" sound not included). */
+  private porpoises(name: string) {
+    const c = Phaser.Math.FloatBetween(0.1, 0.8);
+    const ltr = Math.random() < 0.5;
+    const n = Phaser.Math.Between(2, 3);
+    for (let i = 0; i < n; i++) {
+      const x0 = (ltr ? 60 : GAME_WIDTH - 60) + (ltr ? -i * 30 : i * 30);
+      for (let roll = 0; roll < 4; roll++) {
+        this.time.delayedCall(i * 250 + roll * 1100, () => {
+          if (this.finished) return;
+          const crit = this.critter('porpoise', name, x0 + (ltr ? 1 : -1) * roll * 170, c + i * 0.03);
+          crit.img.setFlipX(ltr);
+          const y = crit.img.y;
+          crit.img.y = y + 10;
+          this.tweens.add({
+            targets: crit.img, alpha: 1, y, x: crit.img.x + (ltr ? 30 : -30), duration: 350, yoyo: true, hold: 150,
+            onComplete: () => crit.img.active && this.removeCritter(crit),
+          });
+        });
+      }
+    }
+  }
+
+  /** Seabirds sitting on the water; they dive now and then and come up somewhere else. */
+  private floater(kind: 'murre' | 'puffin', name: string) {
+    const crit = this.critter(kind, name, Phaser.Math.Between(60, GAME_WIDTH - 60), Phaser.Math.FloatBetween(0.05, 0.95));
+    crit.img.setAlpha(1).setFlipX(Math.random() < 0.5);
+    this.tweens.add({ targets: crit.img, y: crit.img.y - S, yoyo: true, repeat: -1, duration: 900 + Math.random() * 400 });
+    const dive = () => this.time.delayedCall(Phaser.Math.Between(6000, 14000), () => {
+      if (this.finished || !crit.img.active) return;
+      crit.img.setVisible(false);
+      this.smallSplash(crit.img.x, crit.img.y);
+      this.time.delayedCall(Phaser.Math.Between(2000, 5000), () => {
+        if (!crit.img.active) return;
+        const c = Phaser.Math.FloatBetween(0.05, 0.95);
+        crit.img.setPosition(snap(crit.img.x + Phaser.Math.Between(-120, 120)), snap(waterAt(c)) + 2).setDepth(c * 100 + 0.2).setVisible(true);
+        dive();
+      });
+    });
+    dive();
+  }
+
+  private gullsDive(x: number, water: number, n: number) {
+    const frames = wildlifeTextures(this, 'gull');
+    for (let i = 0; i < n; i++) {
+      const g = this.add.image(x + Phaser.Math.Between(-80, 80), Phaser.Math.Between(60, 160), frames[i % 2]).setScale(S).setDepth(4800).setFlipX(Math.random() < 0.5);
+      const crit: Critter = { kind: 'gull', name: 'gull', img: g };
+      this.critters.push(crit);
+      this.tweens.add({
+        targets: g, x: x + Phaser.Math.Between(-50, 50), y: water - 6, duration: 900, delay: i * 350, ease: 'Quad.easeIn',
         onComplete: () => {
-          this.exposure = 0;
-          this.splash.setAlpha(0);
-          i++;
-          next();
+          this.smallSplash(g.x, water);
+          this.tweens.add({ targets: g, y: Phaser.Math.Between(40, 140), x: g.x + Phaser.Math.Between(-200, 200), duration: 1800, onComplete: () => this.removeCritter(crit) });
         },
       });
-    };
-    next();
+    }
   }
+
+  // -------------------------------------------------------------------------
+  // Shooting
+  // -------------------------------------------------------------------------
 
   private snap() {
     if (this.finished || this.shotsLeft <= 0) return;
     this.shotsLeft--;
     this.updateShots();
     this.cameras.main.flash(120, 255, 255, 255);
+    const vx = this.viewfinder.x, vy = this.viewfinder.y;
 
-    const dx = Math.abs(this.viewfinder.x - this.whaleObj.x);
-    const dy = Math.abs(this.viewfinder.y - (this.waterY - 40));
-    const centered = Phaser.Math.Clamp(1 - (dx / 160 + dy / 200), 0, 1);
-    const q = Math.pow(this.exposure, 1.5) * centered;
-    this.best = Math.max(this.best, q);
-    toast(this, q > 0.7 ? 'Great ID shot!' : q > 0.35 ? 'Okay shot…' : q > 0 ? 'Mostly splash.' : 'Just water. 🌊', 90);
+    let bestQ = 0;
+    let behavior: string | null = null;
+    for (const w of this.whales) {
+      if (w.mode === 'under') continue;
+      const finH = w.side.finH * S;
+      // Aim point: the middle of the fin for a normal surfacing, the body for the rest.
+      const ax = w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge' ? w.img.x : w.x;
+      const ay = w.mode === 'breach' ? w.img.y : w.mode === 'spyhop' || w.mode === 'lunge' ? w.img.y + 20 * w.scale : w.img.y - finH * 0.4;
+      const centered = Phaser.Math.Clamp(1 - (Math.abs(vx - ax) / 150 + Math.abs(vy - ay) / 130), 0, 1);
+      const closeness = 0.55 + 0.45 * Phaser.Math.Clamp((w.scale - 0.3) / 0.42, 0, 1);
+      const blur = w.mode === 'breach' ? 0.7 : 1;
+      const q = Math.pow(w.e, 1.5) * centered * closeness * blur;
+      const id = w.profile.id;
+      this.best.set(id, Math.max(this.best.get(id) ?? 0, q));
+      bestQ = Math.max(bestQ, q);
+      if (centered > 0.35 && !w.bonusTaken && (w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge')) {
+        w.bonusTaken = true;
+        behavior = { breach: 'BREACH SHOT! 📸', spyhop: 'Spy-hop shot!', lunge: 'Lunge shot!' }[w.mode];
+        GameState.score += 60;
+        GameState.addHappiness(3);
+        GameState.log.push(`Photographed a ${w.mode} (${w.profile.id})`);
+      }
+    }
+
+    // Wildlife in the frame.
+    const inFrame = this.critters.filter((c) => c.img.active && c.img.visible && c.img.alpha > 0.5 && Math.abs(c.img.x - vx) < 110 && Math.abs(c.img.y - vy) < 80);
+    const fresh = inFrame.find((c) => !this.photographed.has(c.kind));
+    if (fresh) {
+      this.photographed.add(fresh.kind);
+      GameState.score += 15;
+      GameState.log.push(`Photographed a ${fresh.name}`);
+    }
+
+    const msg = behavior
+      ?? (bestQ > 0.7 ? 'Great ID shot!' : bestQ > 0.35 ? 'Okay shot…' : bestQ > 0.05 ? 'Too far, or mostly splash.'
+        : fresh ? `Nice ${fresh.name}!` : inFrame.length ? `Another ${inFrame[0].name}.` : 'Just water. 🌊');
+    toast(this, msg, 90);
     if (this.shotsLeft <= 0) this.time.delayedCall(800, () => this.finish());
   }
 
@@ -146,6 +574,9 @@ export class PhotoScene extends Phaser.Scene {
     if (this.finished) return;
     this.finished = true;
     toast(this, 'Long dive… let’s check the photos!', 200);
-    this.time.delayedCall(1500, () => this.scene.start(SCENES.Identify, { whaleId: this.whale.id, quality: this.best }));
+    // The best photo of any whale goes to the ID guide (the encounter whale wins ties).
+    let id = this.whale.id, q = this.best.get(id) ?? 0;
+    for (const [other, oq] of this.best) if (oq > q + 0.05) [id, q] = [other, oq];
+    this.time.delayedCall(1500, () => this.scene.start(SCENES.Identify, { whaleId: id, quality: q }));
   }
 }
