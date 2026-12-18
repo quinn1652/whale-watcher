@@ -5,6 +5,7 @@ import { BootScene } from './scenes/BootScene';
 import { TitleScene } from './scenes/TitleScene';
 import { BoatScene } from './scenes/BoatScene';
 import { UIScene } from './scenes/UIScene';
+import { ChartScene } from './scenes/ChartScene';
 import { PhotoScene } from './scenes/PhotoScene';
 import { IdentifyScene } from './scenes/IdentifyScene';
 import { SummaryScene } from './scenes/SummaryScene';
@@ -28,9 +29,14 @@ const game = new Phaser.Game({
   physics: { default: 'arcade', arcade: { debug: false, fixedStep: false } },
   scale: { mode: Phaser.Scale.RESIZE },
   // Order matters: later scenes render on top (UI over Boat, Photo/Identify over UI).
-  scene: [BootScene, TitleScene, BoatScene, UIScene, PhotoScene, IdentifyScene, SummaryScene],
+  scene: [BootScene, TitleScene, BoatScene, UIScene, ChartScene, PhotoScene, IdentifyScene, SummaryScene],
 });
 
 // Dev only: poke at the game from the browser console, e.g.
 //   __game.scene.getScene('Boat').startEncounter('srkw', 'port')
-if (import.meta.env.DEV) (window as unknown as { __game: Phaser.Game }).__game = game;
+if (import.meta.env.DEV) {
+  const w = window as unknown as Record<string, unknown>;
+  w.__game = game;
+  // map helpers for scripts/verify (route-in-water checks)
+  void Promise.all([import('./data/geo'), import('./map/chart')]).then(([geo, chart]) => (w.__map = { ...geo, ...chart }));
+}

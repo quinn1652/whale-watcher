@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "verify": "node scripts/verify/run.mjs"
+    "verify": "node scripts/verify/run.mjs",
+    "map:data": "node scripts/map/build-coastline.mjs"
   },
   "dependencies": {
     "@fontsource/press-start-2p": "^5.3.1",

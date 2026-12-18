@@ -16,7 +16,7 @@ separate menu-driven mini-games.
 
 **Core loop (one trip ≈ a few real minutes):**
 
-1. Board at Cap Santé Marina. The boat heads out along a real route (shown on the minimap).
+1. Board at Cap Santé Marina. The boat heads out along a real route through the islands (minimap, or **M** for the full chart).
 2. While cruising, boat life happens *in the world*:
    - a guest gets seasick → find the puddle, **hold E** to mop
    - the head (bathroom) gets gross → go scrub it
@@ -81,7 +81,8 @@ src/
     BootScene.ts        load/generate assets (+ dev ?scene= shortcut)
     TitleScene.ts
     BoatScene.ts        ★ the game: walkable deck, sea, events, whales
-    UIScene.ts          HUD, minimap, prompts, dialogue boxes, binocular mask
+    UIScene.ts          HUD, chartplotter minimap, prompts, dialogue boxes, binocular mask
+    ChartScene.ts       full nautical chart overlay ([M])
     PhotoScene.ts       camera close-up overlay (side view of surfacing whale)
     IdentifyScene.ts    ID-guide overlay (match the fin)
     SummaryScene.ts     trip report
@@ -92,7 +93,9 @@ src/
     boatLayout.ts       ASCII deck plan
     whales.ts           ID catalog (fin shape, nicks, saddle, facts)
     locations.ts        real places + sighting odds + wildlife
-    geo.ts              projection, placeholder islands, route
+    geo.ts              trip route: water-only paths between stops
+    coastline.json      real coastline + island names from OpenStreetMap (npm run map:data)
+    mapLabels.ts        which islands / waters / towns get labels on the chart
     questions.ts        guest questions & answers
     puns.ts             captain puns + Sam comebacks
   state/GameState.ts    score, meters, clock, photos, log
@@ -152,7 +155,7 @@ Cut from the MVP if short on time: upper deck, coworker characters, more species
 - Passengers react: rush to the rail on a sighting, cheer, take phone photos
 - Weather and sea state: fog limits binocular range, swells in the Strait of Juan de Fuca mean more puke
 - Be Whale Wise mechanic: the captain asks "are we at a legal distance?"; too close costs points
-- Real coastline minimap (traced from a NOAA chart or OpenStreetMap)
+- ~~Real coastline minimap~~ done: OSM coastline, water-only routing, full chart on [M]. Next: US/Canada border line (OSM admin boundary), tap stops for info, sightings from other boats on the chart
 - Save best scores (localStorage)
 
 ### M3 — The full crew (spring)

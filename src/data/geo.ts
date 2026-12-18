@@ -1,87 +1,71 @@
-// Geography helpers for the HUD minimap and route.
+// Trip route on the real chart (see src/map/chart.ts).
 
-import { LOCATIONS, MAP_BOUNDS, type Location } from './locations';
-
-const KM_PER_DEG_LAT = 111;
-const KM_PER_DEG_LON = 111 * Math.cos((48.5 * Math.PI) / 180);
-
-export interface Box { x: number; y: number; w: number; h: number }
-
-/** Project lat/lon into a screen box, preserving real proportions (no stretching). */
-export function makeProjection(box: Box) {
-  const kmW = (MAP_BOUNDS.lonMax - MAP_BOUNDS.lonMin) * KM_PER_DEG_LON;
-  const kmH = (MAP_BOUNDS.latMax - MAP_BOUNDS.latMin) * KM_PER_DEG_LAT;
-  const pxPerKm = Math.min(box.w / kmW, box.h / kmH);
-  const ox = box.x + (box.w - kmW * pxPerKm) / 2;
-  const oy = box.y + (box.h - kmH * pxPerKm) / 2;
-  return {
-    pxPerKm,
-    project: (lat: number, lon: number) => ({
-      x: ox + (lon - MAP_BOUNDS.lonMin) * KM_PER_DEG_LON * pxPerKm,
-      y: oy + (MAP_BOUNDS.latMax - lat) * KM_PER_DEG_LAT * pxPerKm,
-    }),
-  };
-}
-
-export function distanceKm(a: Location, b: Location) {
-  return Math.hypot((a.lon - b.lon) * KM_PER_DEG_LON, (a.lat - b.lat) * KM_PER_DEG_LAT);
-}
-
-// PLACEHOLDER islands: rotated ellipses at roughly the right spots.
-// TODO: replace with real coastline polygons (traced from a NOAA chart or
-// OpenStreetMap — OSM requires attribution) or a hand-pixeled map image.
-// [name, lat, lon, radiusX km, radiusY km, rotation deg]
-export const ISLANDS: [string, number, number, number, number, number][] = [
-  ['San Juan I.', 48.53, -123.06, 5.5, 11.5, -40],
-  ['Orcas I.', 48.65, -122.9, 10, 6, 0],
-  ['Lopez I.', 48.48, -122.88, 5, 9, 10],
-  ['Fidalgo I.', 48.45, -122.66, 5, 8, 0],
-  ['Guemes I.', 48.565, -122.62, 3.5, 2, 0],
-  ['Cypress I.', 48.58, -122.7, 2, 3, 0],
-  ['Blakely I.', 48.56, -122.81, 2.5, 2, 0],
-  ['Decatur I.', 48.505, -122.815, 2, 1.6, 0],
-  ['Stuart I.', 48.68, -123.18, 3, 1.5, 0],
-  ['Whidbey I.', 48.25, -122.6, 6, 16, 0],
-  ['Smith I.', 48.32, -122.835, 0.8, 0.5, 0],
-];
-
-export function ellipsePoints(cx: number, cy: number, rx: number, ry: number, rotDeg: number) {
-  const r = (rotDeg * Math.PI) / 180;
-  const pts: { x: number; y: number }[] = [];
-  for (let i = 0; i < 24; i++) {
-    const t = (i / 24) * Math.PI * 2;
-    const x = Math.cos(t) * rx;
-    const y = Math.sin(t) * ry;
-    pts.push({ x: cx + x * Math.cos(r) - y * Math.sin(r), y: cy + x * Math.sin(r) + y * Math.cos(r) });
-  }
-  return pts;
-}
+import { LOCATIONS, type Location } from './locations';
+import { KM_PER_PX, fromChart, toChart, waterPath, type Pt } from '../map/chart';
 
 /**
- * The captain's planned route for a trip (location keys). Straight lines between
- * waypoints — TODO: realistic routing around islands, and let reports from other
- * boats / sightings networks change the plan mid-trip.
+ * The captain's planned stops for a trip (location keys). The boat travels between them
+ * along water-only paths (no shortcuts over Lopez Island!).
+ * TODO: let reports from other boats / sightings networks change the plan mid-trip.
  */
 export const DEFAULT_ROUTE = ['anacortes', 'guemes', 'rosario', 'thatcher', 'cattle', 'limekiln', 'salmonbank', 'smith', 'anacortes'];
 
+export const getLocation = (key: string) => LOCATIONS.find((l) => l.key === key)!;
+
+export interface RoutePath {
+  stops: Location[];
+  /** Polyline in chart px, starting at the first stop and ending at the last. */
+  pts: Pt[];
+  /** Cumulative distance (km) at each polyline point. */
+  cum: number[];
+  /** Cumulative distance (km) at each stop. */
+  stopKm: number[];
+  totalKm: number;
+}
+
+const cache = new Map<string, RoutePath>();
+
+/** Water-only path through the given stops (computed once per route, then cached). */
+export function routePath(route: string[]): RoutePath {
+  const key = route.join('>');
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const stops = route.map(getLocation);
+  const pts: Pt[] = [];
+  const stopIdx: number[] = [0];
+  for (let i = 0; i < stops.length - 1; i++) {
+    const leg = waterPath(toChart(stops[i].lat, stops[i].lon), toChart(stops[i + 1].lat, stops[i + 1].lon));
+    pts.push(...(i === 0 ? leg : leg.slice(1)));
+    stopIdx.push(pts.length - 1);
+  }
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) * KM_PER_PX);
+  const path: RoutePath = { stops, pts, cum, stopKm: stopIdx.map((i) => cum[i]), totalKm: cum.at(-1) ?? 0 };
+  cache.set(key, path);
+  return path;
+}
+
 /** Where the boat is along the route at a given fraction (0..1) of the trip. */
 export function routePosition(route: string[], fraction: number) {
-  const locs = route.map((k) => LOCATIONS.find((l) => l.key === k)!);
-  const legs = locs.slice(1).map((l, i) => distanceKm(locs[i], l));
-  const total = legs.reduce((a, b) => a + b, 0);
-  let d = Math.min(Math.max(fraction, 0), 1) * total;
-  for (let i = 0; i < legs.length; i++) {
-    if (d <= legs[i] || i === legs.length - 1) {
-      const t = legs[i] ? Math.min(d / legs[i], 1) : 0;
-      const a = locs[i], b = locs[i + 1];
-      return {
-        lat: a.lat + (b.lat - a.lat) * t,
-        lon: a.lon + (b.lon - a.lon) * t,
-        /** Nearest named location — used for sighting odds & the HUD. */
-        near: t < 0.5 ? a : b,
-      };
-    }
-    d -= legs[i];
-  }
-  return { lat: locs[0].lat, lon: locs[0].lon, near: locs[0] };
+  const path = routePath(route);
+  const d = Math.min(Math.max(fraction, 0), 1) * path.totalKm;
+  let i = 1;
+  while (i < path.pts.length - 1 && path.cum[i] < d) i++;
+  const a = path.pts[i - 1], b = path.pts[i] ?? a;
+  const segKm = path.cum[i] - path.cum[i - 1] || 1e-9;
+  const t = Math.min(Math.max((d - path.cum[i - 1]) / segKm, 0), 1);
+  const chart = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+
+  let leg = 0;
+  while (leg < path.stops.length - 2 && path.stopKm[leg + 1] < d) leg++;
+  const legT = (d - path.stopKm[leg]) / (path.stopKm[leg + 1] - path.stopKm[leg] || 1e-9);
+  return {
+    ...fromChart(chart),
+    /** Position in chart pixels. */
+    chart,
+    /** Direction of travel, radians (0 = east, screen-y down). */
+    heading: Math.atan2(b.y - a.y, b.x - a.x),
+    /** Nearest named stop — used for sighting odds & the HUD. */
+    near: legT < 0.5 ? path.stops[leg] : path.stops[leg + 1],
+  };
 }

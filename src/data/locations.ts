@@ -1,9 +1,11 @@
 // Real places on the Anacortes -> San Juan Islands route.
-// Coordinates are APPROXIMATE (good enough for a cartoon map). Verify against a
-// NOAA chart if you want to place them precisely. Sightings odds are game-balance
+// Coordinates are approximate points out on the water near each named place (the route
+// snaps them to the nearest water on the chart). Verify against a NOAA chart if you want
+// to place them precisely. Sightings odds are game-balance
 // guesses — ask a naturalist where things are actually seen most.
 
 import type { Species } from './whales';
+import COAST from './coastline.json';
 
 export interface Location {
   key: string;
@@ -20,7 +22,8 @@ export interface Location {
 
 export const LOCATIONS: Location[] = [
   {
-    key: 'anacortes', name: 'Cap Sante Marina, Anacortes', lat: 48.512, lon: -122.605, isHome: true,
+    // Island Adventures departs from Cap Sante Marina (OSM: "Cap Sante Boat Haven") — position from OSM.
+    key: 'anacortes', name: 'Cap Sante Marina, Anacortes', lat: COAST.marina.lat, lon: COAST.marina.lon, isHome: true,
     blurb: 'Home port. Coffee, boarding, safety briefing.', sightings: {}, wildlife: ['harbor seals', 'great blue herons'],
   },
   {
@@ -56,6 +59,3 @@ export const LOCATIONS: Location[] = [
     blurb: 'Out in the eastern Strait of Juan de Fuca. Seabird and pinniped central.', sightings: { humpback: 0.4, biggs: 0.3, gray: 0.05 }, wildlife: ['tufted puffins', 'northern elephant seals', 'harbor seals'],
   },
 ];
-
-/** Map bounds for projecting lat/lon onto the screen. */
-export const MAP_BOUNDS = { latMin: 48.25, latMax: 48.8, lonMin: -123.35, lonMax: -122.5 };

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, SCENES } from '../config';
 import { generatePlaceholderArt } from '../art/pixelArt';
+import { makeChartTexture } from '../art/chartArt';
 import { HAND_DRAWN } from '../art/handDrawn';
 import { GameState } from '../state/GameState';
 
@@ -23,6 +24,7 @@ export class BootScene extends Phaser.Scene {
 
   create() {
     generatePlaceholderArt(this);
+    makeChartTexture(this);
     this.makeBinocularMask();
 
     // Dev: ?export=sam downloads that character's sheet as a PNG template to draw over.

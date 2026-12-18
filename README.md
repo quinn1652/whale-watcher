@@ -99,6 +99,15 @@ boat.spawnPuke();                     // 🤢
 boat.captainPun(true);                // PA pun
 ```
 
+### Map data
+
+The chart is built from real OpenStreetMap coastline data. `npm run map:data` downloads it
+(via the Overpass API), clips it to the map area, simplifies it and writes
+`src/data/coastline.json`, which is committed — the game never downloads map data itself.
+You only need to re-run it to change the map area (`BOUNDS` in `scripts/map/build-coastline.mjs`)
+or to refresh the data. Tour stops live in `src/data/locations.ts`; the boat finds a water-only
+path between them automatically. In game, press **M** on the boat for the full chart.
+
 ### Automated checks
 
 `npm run verify` starts a dev server, drives the game in headless Chrome (playthrough, photo
@@ -120,5 +129,10 @@ Research, [Orca Conservancy](https://www.orcaconservancy.org/meet-the-southern-r
 [Our Wild Puget Sound](https://www.ourwildpugetsound.com/journal/meet-the-transient-orcas-biggs-killer-whales-of-puget-sound),
 and Be Whale Wise. Reference photos are used for reference only and are not
 redistributed. Fins are drawn from data.
+
+**Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors**, available
+under the [Open Database License](https://opendatacommons.org/licenses/odbl/). The coastline,
+island names and marina position in `src/data/coastline.json` are derived from OSM (see
+`npm run map:data`), and that file is shared under the ODbL as well.
 
 Made with ❤️ for Sam.

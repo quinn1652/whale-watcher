@@ -17,6 +17,7 @@ const CHECKS = {
   collisions: checks.collisions,
   stutter: checks.stutter,
   viewfinder: checks.viewfinder,
+  map: checks.map,
 };
 
 const args = process.argv.slice(2);

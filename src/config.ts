@@ -62,6 +62,7 @@ export const SCENES = {
   Title: 'Title',
   Boat: 'Boat',
   UI: 'UI',
+  Chart: 'Chart',
   Photo: 'Photo',
   Identify: 'Identify',
   Summary: 'Summary',

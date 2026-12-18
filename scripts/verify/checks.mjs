@@ -128,3 +128,36 @@ export async function viewfinder(browser, base) {
   await shot(page, 'macbook-photo');
   await page.close();
 }
+
+/** Real chart: the route starts at the marina, never crosses land, and the chart/minimap render. */
+export async function map(browser, base) {
+  let page = await openPage(browser, base, '?scene=Boat');
+  await sleep(1500);
+  const r = await page.evaluate(() => {
+    const m = window.__map;
+    const route = window.__game.scene.getScene('Boat') && m.DEFAULT_ROUTE;
+    const path = m.routePath(route);
+    const marina = m.getLocation('anacortes');
+    const start = m.fromChart(path.pts[0]);
+    const kmFromMarina = Math.hypot((start.lat - marina.lat) * 111.32, (start.lon - marina.lon) * 73.8);
+    let onLand = 0;
+    for (let f = 0; f <= 1; f += 0.0005) if (!m.isWater(m.routePosition(route, f).chart)) onLand++;
+    const stopsOnLand = path.stops.filter((s) => !m.isWater(m.toChart(s.lat, s.lon))).map((s) => s.key);
+    return { totalKm: path.totalKm, kmFromMarina, onLand, stopsOnLand, pts: path.pts.length };
+  });
+  check(r.kmFromMarina < 0.5, `route starts at Cap Sante Marina (${r.kmFromMarina.toFixed(2)} km away)`);
+  check(r.onLand === 0, `boat never crosses land along the route (${r.onLand} of 2001 samples on land)`);
+  check(r.totalKm > 60 && r.totalKm < 200, `route length is plausible (${r.totalKm.toFixed(1)} km, ${r.pts} points)`);
+  if (r.stopsOnLand.length) console.log(`  note: stops that snap to nearby water: ${r.stopsOnLand.join(', ')}`);
+  await shot(page, 'map-minimap');
+  // mid-trip minimap
+  await page.evaluate(() => { window.__game.scene.getScene('Boat'); });
+  await page.keyboard.press('m');
+  await sleep(800);
+  check(await page.evaluate(`window.__game.scene.isActive('Chart')`), '[M] opens the full chart');
+  await shot(page, 'map-chart');
+  await page.keyboard.press('m');
+  await sleep(400);
+  check(await page.evaluate(`!window.__game.scene.isActive('Chart') && !window.__game.scene.isPaused('Boat')`), '[M] closes the chart and resumes the boat');
+  await page.close();
+}

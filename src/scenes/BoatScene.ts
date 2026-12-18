@@ -76,6 +76,8 @@ export class BoatScene extends Phaser.Scene {
   private whalesOut: { species: Species; expiresAt: number } | null = null;
   private encounter: Encounter | null = null;
   private ending = false;
+  /** True while the Photo/ID overlay (not the chart) has the Boat paused. */
+  private cameraOpen = false;
   /** Latched key presses (event-driven so even very quick taps register). */
   private pressed = { interact: false, cancel: false };
 
@@ -155,6 +157,7 @@ export class BoatScene extends Phaser.Scene {
     this.input.keyboard!.on('keydown-E', interact);
     this.input.keyboard!.on('keydown-SPACE', interact);
     this.input.keyboard!.on('keydown-ESC', () => (this.pressed.cancel = true));
+    this.input.keyboard!.on('keydown-M', () => this.openChart());
 
     // UI overlay
     this.scene.launch(SCENES.UI);
@@ -166,7 +169,8 @@ export class BoatScene extends Phaser.Scene {
 
     // Return from the photo/ID overlay
     const onResume = () => {
-      if (this.encounter) this.encounter.photographed = true;
+      if (this.cameraOpen && this.encounter) this.encounter.photographed = true;
+      this.cameraOpen = false;
     };
     this.events.on(Phaser.Scenes.Events.RESUME, onResume);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.RESUME, onResume));
@@ -542,8 +546,17 @@ export class BoatScene extends Phaser.Scene {
     this.ui.toast('The whales head off on a long dive. Back up to speed!');
   }
 
+  /** Full-screen chart ([M]). Not while a dialog, the binoculars or the trip end is on screen. */
+  private openChart() {
+    if (!this.ui.ready || this.ui.busy || this.binoculars || this.ending) return;
+    this.ui.setPrompt(null);
+    this.scene.launch(SCENES.Chart);
+    this.scene.pause();
+  }
+
   private openCamera() {
     const e = this.encounter!;
+    this.cameraOpen = true;
     this.ui.setPrompt(null);
     this.scene.launch(SCENES.Photo, { whaleId: e.whale!.id });
     this.scene.pause();
