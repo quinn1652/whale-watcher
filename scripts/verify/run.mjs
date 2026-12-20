@@ -23,13 +23,19 @@ const CHECKS = {
   photo: checks.photo,
   guests: checks.guests,
   identify: checks.identify,
+  idmarks: checks.idmarks,
+  fincards: checks.fincards,
   questions: checks.questions,
   minigames: checks.minigames,
   sightings: checks.sightings,
   newtrip: checks.newtrip,
+  startup: checks.startup,
 };
 
 const args = process.argv.slice(2);
+// --gpu: use the real GPU instead of software rendering (for frame-timing checks like startup).
+const gpuIdx = args.indexOf('--gpu');
+const gpu = gpuIdx >= 0 && !!args.splice(gpuIdx, 1);
 const urlIdx = args.indexOf('--url');
 let base = urlIdx >= 0 ? args.splice(urlIdx, 2)[1] : undefined;
 const unknown = args.filter((a) => !(a in CHECKS));
@@ -47,7 +53,7 @@ if (!base) {
   base = server.resolvedUrls.local[0].replace(/\/$/, '');
 }
 
-const browser = await launch();
+const browser = await launch({ gpu });
 try {
   for (const name of selected) {
     console.log(`▶ ${name}`);

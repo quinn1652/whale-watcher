@@ -9,3 +9,6 @@ CLAUDE.local.md
 .claude/settings.local.json
 .shots/
 scripts/map/.cache/
+
+# Reference material (ID-guide PDFs and photos): copyrighted, never committed
+msc/

@@ -6,7 +6,7 @@ import { BOAT_LAYOUT, SPOTS, findPath, findTiles, layoutAt, layoutToTileData } f
 import { routePosition } from '../data/geo';
 import { QUESTIONS, type AnswerKind, type PassengerQuestion } from '../data/questions';
 import { PUNS, SAM_COMEBACKS } from '../data/puns';
-import { SPECIES_LABEL, getWhale, whalesBySpecies, type Species, type WhaleProfile } from '../data/whales';
+import { SPECIES_LABEL, getWhale, pickEncounterWhale, type Species, type WhaleProfile } from '../data/whales';
 import { travelCompanions } from '../data/catalog';
 import { GameState } from '../state/GameState';
 import type { UIScene } from './UIScene';
@@ -911,10 +911,10 @@ export class BoatScene extends Phaser.Scene {
     this.startEncounter(species, side);
   }
 
-  /** `whaleId` forces a specific roster whale (dev console / verify). */
+  /** `whaleId` forces a specific whale (dev console / verify). */
   private startEncounter(species: Species, side: 'port' | 'starboard', whaleId?: string) {
-    const roster = whalesBySpecies(species);
-    const whale = whaleId ? getWhale(whaleId) : roster.length ? Phaser.Utils.Array.GetRandom(roster) : undefined;
+    // Any living orca or humpback can show up; famous ones (Jack!) a bit more often.
+    const whale = whaleId ? getWhale(whaleId) : pickEncounterWhale(species);
     if (whale) species = whale.species;
     const tex = species === 'humpback' || species === 'gray' || species === 'minke' ? 'humpback' : 'orca';
     // Real family groups from the catalog: a lone male shows up alone, a matriline together.

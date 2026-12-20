@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
-import { GAME_YEAR, getWhale, type WhaleProfile } from '../data/whales';
+import { GAME_YEAR, getWhale, type IdView, type WhaleProfile } from '../data/whales';
 import { travelCompanions } from '../data/catalog';
 import { getLocation } from '../data/geo';
-import { CLOSEUP_PX, paintSea, paintSky, splashTexture, uprightWhaleTexture, whaleTexture, type WhaleTex } from '../art/whaleArt';
+import { CLOSEUP_PX, SURFACED_BACK, flukeTexture, paintSea, paintSky, splashTexture, uprightWhaleTexture, whaleTexture, type WhaleTex } from '../art/whaleArt';
 import { singular, wildlifeKind, wildlifeTextures, type WildlifeKind } from '../art/wildlifeArt';
 import { canvasTexture } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
@@ -21,8 +21,11 @@ import { toast } from '../ui/widgets';
  * porpoises and seabirds from the current location wander through.
  *
  * Move the viewfinder with the mouse and click (or press SPACE) to take a photo.
- * Photo quality = how much fin + saddle is out of the water × how centered it is × how
- * close the whale is. The best shot of any whale goes to the Identify scene.
+ * Photo quality = how much of an ID feature is out of the water × how centered it is × how
+ * close the whale is. ID features: the dorsal fin + saddle patch (a normal surfacing), the
+ * eye patch (a spy-hop), or a humpback's fluke underside (a fluke-up dive; a humpback's
+ * dorsal fin is only a so-so ID). The best shot of any whale goes to the Identify scene,
+ * along with which feature it shows.
  */
 const SHOTS = 5;
 /** Points for a wildlife photo (first of each kind), and for a bald eagle. */
@@ -44,7 +47,16 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 /** Water line on screen for a whale at closeness c (0 = near the horizon, 1 = nearest allowed). */
 const waterAt = (c: number) => HORIZON + 14 + c * 150;
 
-type Mode = 'under' | 'surface' | 'quick' | 'breach' | 'spyhop' | 'lunge';
+type Mode = 'under' | 'surface' | 'quick' | 'breach' | 'spyhop' | 'lunge' | 'fluke' | 'porpoise';
+/** What a whale can be asked to do: a mode, or `dive` (a humpback porpoises a few times, then flukes). */
+type Move = Mode | 'dive';
+/** One rolling surfacing of a porpoising humpback (ms). */
+const ROLL_MS = 2100;
+/** Show behaviors run to the end; a new breath can't interrupt them. */
+const SHOWS: ReadonlySet<Mode> = new Set(['breach', 'spyhop', 'lunge', 'fluke', 'porpoise']);
+
+/** A humpback's dorsal fin is a so-so ID; the fluke is the real thing. */
+const HUMPBACK_FIN_ID = 0.35;
 
 interface PhotoWhale {
   profile: WhaleProfile;
@@ -56,6 +68,8 @@ interface PhotoWhale {
   /** Breach texture, if it differs from `side` (Jack's Pink Floyd). */
   breachTex?: WhaleTex;
   up: { key: string; w: number; h: number; originX: number; originY: number };
+  /** Humpbacks: the tail lifting on a deep dive. */
+  fluke?: ReturnType<typeof flukeTexture>;
   img: Phaser.GameObjects.Image;
   foam: Phaser.GameObjects.Image;
   /** Fin base x (design px); the whale drifts along `dir` the whole time. */
@@ -66,10 +80,15 @@ interface PhotoWhale {
   t0: number;
   dur: number;
   blown: boolean;
-  /** How much of the fin + saddle is out of the water right now (0..1). */
+  /** How much of an ID feature is out of the water right now (0..1). */
   e: number;
+  /** Which ID feature `e` is about. */
+  view: IdView;
   /** Behavior bonus already awarded for this surfacing. */
   bonusTaken: boolean;
+  /** Porpoising: how many rolls, and whether it ends in a fluke-up dive. */
+  rolls: number;
+  diving: boolean;
 }
 
 interface Critter {
@@ -86,7 +105,9 @@ export class PhotoScene extends Phaser.Scene {
   /** The encounter whale's current exposure (read by `npm run verify`). */
   exposure = 0;
   private shotsLeft = SHOTS;
-  private best = new Map<string, number>();
+  /** Best photo of each whale so far, and which feature it shows. */
+  private best = new Map<string, { q: number; view: IdView }>();
+  private waves = 0;
   private photographed = new Set<string>();
   private shotsText!: Phaser.GameObjects.Text;
   private finished = false;
@@ -104,6 +125,7 @@ export class PhotoScene extends Phaser.Scene {
     this.critters = [];
     this.shotsLeft = SHOTS;
     this.best = new Map();
+    this.waves = 0;
     this.photographed = new Set();
     this.exposure = 0;
     this.finished = false;
@@ -135,7 +157,8 @@ export class PhotoScene extends Phaser.Scene {
     this.viewfinder = this.add.container(width / 2, HORIZON + 20, [vf]).setDepth(5000);
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.viewfinder.setPosition(p.worldX, p.worldY));
 
-    this.add.text(20, 16, 'GET THE FIN + SADDLE PATCH!', { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setDepth(6000);
+    const goal = this.whale.features.fluke ? 'WAIT FOR THE FLUKE!' : this.whale.features.eye ? 'GET THE FIN + SADDLE, OR AN EYE PATCH!' : 'GET THE DORSAL FIN!';
+    this.add.text(20, 16, goal, { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setDepth(6000);
     this.shotsText = this.add.text(width - 20, 16, '', { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setOrigin(1, 0).setDepth(6000);
     this.updateShots();
 
@@ -163,6 +186,7 @@ export class PhotoScene extends Phaser.Scene {
       const side = whaleTexture(this, p.id, p.species, p.features, scale);
       const up = uprightWhaleTexture(this, side);
       const breachTex = FLOYD_BREACHERS.has(p.id) ? whaleTexture(this, p.id, p.species, p.features, scale, 1, true) : undefined;
+      const fluke = p.features.fluke ? flukeTexture(this, p.id, p.features.fluke, scale) : undefined;
       const spread = 480 / Math.max(1, members.length - 1);
       const x0 = members.length === 1 ? 420 : 200 + i * spread + Phaser.Math.Between(-40, 40);
       const x = dir === 1 ? x0 : GAME_WIDTH - x0;
@@ -170,8 +194,8 @@ export class PhotoScene extends Phaser.Scene {
       const img = this.add.image(x, water + 300, side.key).setScale(S).setVisible(false).setFlipX(dir === 1).setDepth(c * 100);
       const foam = this.add.image(x, water, splashTexture(this, 34 * scale, 4 * scale + 2)).setOrigin(0.5, 0.7).setScale(S).setAlpha(0).setDepth(c * 100 + 0.5);
       this.whales.push({
-        profile: p, c, water, scale, side, breachTex, up, img, foam, x, dir, speed: Phaser.Math.FloatBetween(5, 9) * (0.6 + c * 0.6),
-        mode: 'under', t0: 0, dur: 1, blown: false, e: 0, bonusTaken: false,
+        profile: p, c, water, scale, side, breachTex, up, fluke, img, foam, x, dir, speed: Phaser.Math.FloatBetween(5, 9) * (0.6 + c * 0.6),
+        mode: 'under', t0: 0, dur: 1, blown: false, e: 0, view: 'side', bonusTaken: false, rolls: 0, diving: false,
       });
     });
   }
@@ -180,12 +204,15 @@ export class PhotoScene extends Phaser.Scene {
   private scheduleWave(delay: number, first = false) {
     this.time.delayedCall(delay, () => {
       if (this.finished) return;
+      const wave = this.waves++;
       this.whales.forEach((w, i) => {
         if (w.mode !== 'under') return;
         if (!first && Math.random() > 0.85) return; // somebody's still down
         this.time.delayedCall(first && i === 0 ? 0 : Phaser.Math.Between(0, 1800), () => {
-          // The very first surfacing of the subject is always a plain one (a fair first chance).
-          this.surface(w, first && i === 0 ? 'surface' : this.pickMode(w));
+          // The very first surfacing of the subject is always a plain one (a fair first chance),
+          // and a humpback subject always rolls a few times and flukes on the second wave.
+          const mode = first && i === 0 ? 'surface' : i === 0 && wave === 1 && w.fluke ? 'dive' : this.pickMode(w);
+          this.surface(w, mode);
         });
       });
       // Hunting happens once in a while, partway through.
@@ -194,14 +221,18 @@ export class PhotoScene extends Phaser.Scene {
     });
   }
 
-  private pickMode(w: PhotoWhale): Mode {
+  private pickMode(w: PhotoWhale): Move {
     const b = w.profile.catalog.behaviors;
     const age = w.profile.birthYear ? GAME_YEAR - w.profile.birthYear : 20;
     const humpback = w.profile.species === 'humpback';
-    const odds: [Mode, number][] = [
+    // Humpbacks travel by porpoising: a few rolling breaths, then usually a fluke-up dive,
+    // but sometimes they just roll and slip under (only the dorsal fin to go on).
+    const odds: [Move, number][] = [
       ['breach', 0.04 + (b.includes('breacher') ? 0.25 : 0) + (b.includes('boat-showoff') ? 0.2 : 0) + (age <= 6 ? 0.06 : 0)],
-      ['spyhop', humpback ? 0.03 : 0.06],
+      ['spyhop', humpback ? 0.03 : 0.08],
       ['lunge', humpback ? 0.12 : 0],
+      ['dive', w.fluke ? 0.35 : 0],
+      ['porpoise', w.fluke ? 0.25 : 0],
     ];
     let r = Math.random();
     for (const [m, p] of odds) {
@@ -216,17 +247,25 @@ export class PhotoScene extends Phaser.Scene {
   }
 
   /** `force` interrupts whatever the whale is doing (the hunt takes priority over breathing). */
-  private surface(w: PhotoWhale, mode: Mode, force = false) {
+  private surface(w: PhotoWhale, move: Move, force = false) {
     if (this.finished || (w.mode !== 'under' && !force)) return;
-    if (w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge') return; // let a show finish
+    if (SHOWS.has(w.mode)) return; // let a show finish
+    let mode: Mode = move === 'dive' ? 'porpoise' : move;
+    if ((mode === 'fluke' || mode === 'porpoise') && !w.fluke) mode = 'surface';
+    w.diving = move === 'dive' && mode === 'porpoise';
+    w.rolls = Phaser.Math.Between(2, 3);
     w.mode = mode;
     w.t0 = this.time.now;
-    w.dur = { under: 1, surface: Phaser.Math.Between(4800, 5800), quick: 1600, breach: 1900, spyhop: 4200, lunge: 2400 }[mode];
+    w.dur = { under: 1, surface: Phaser.Math.Between(4800, 5800), quick: 1600, breach: 1900, spyhop: 4200, lunge: 2400, fluke: 4200, porpoise: w.rolls * ROLL_MS }[mode];
     w.blown = false;
     w.bonusTaken = false;
     const upright = mode === 'spyhop' || mode === 'lunge';
-    w.img.setVisible(true).setAngle(0);
-    if (upright) w.img.setTexture(w.up.key).setOrigin(0.5, 0); // centered: the narrow upright texture is mostly body, and this survives flipX
+    // The fluke is seen from behind, so it never flips (its pattern must read the same every time).
+    w.img.setVisible(true).setAngle(0).setFlipX(mode !== 'fluke' && w.dir === 1);
+    if (mode === 'fluke') {
+      w.img.setTexture(w.fluke!.key).setOrigin(w.fluke!.originX, w.fluke!.originY);
+      if (w === this.whales[0] || w.c > 0.5) toast(this, 'Fluke up! Deep dive…', 120);
+    } else if (upright) w.img.setTexture(w.up.key).setOrigin(0.5, 0); // centered: the narrow upright texture is mostly body, and this survives flipX
     else if (mode === 'breach') {
       const tex = w.breachTex ?? w.side;
       w.img.setTexture(tex.key).setOrigin(tex.bodyOriginX, tex.bodyOriginY).setCrop();
@@ -245,7 +284,7 @@ export class PhotoScene extends Phaser.Scene {
   update() {
     const dt = this.game.loop.delta / 1000;
     for (const w of this.whales) {
-      w.x += w.dir * w.speed * dt;
+      w.x += w.dir * w.speed * dt * (w.mode === 'porpoise' ? 1.8 : 1); // porpoising whales are traveling
       if (w.mode === 'under') {
         w.e = 0;
         continue;
@@ -253,8 +292,23 @@ export class PhotoScene extends Phaser.Scene {
       const t = Math.min(1, (this.time.now - w.t0) / w.dur);
       const facing = w.dir === 1 ? 1 : -1; // +1 = head to the right
       const finH = w.side.finH * S;
+      w.view = 'side';
 
-      if (w.mode === 'surface' || w.mode === 'quick') {
+      if (w.mode === 'fluke') {
+        // The tail lifts straight up, underside toward us, hangs a moment, then slides under.
+        const fl = w.fluke!;
+        const k = t < 0.35 ? smooth(t / 0.35) : t < 0.7 ? 1 : 1 - smooth((t - 0.7) / 0.3);
+        w.e = k;
+        w.view = 'fluke';
+        const junction = w.water + (1 - k) * (fl.top + 4) * S - k * fl.hw * 0.25 * S;
+        w.img.setPosition(snap(w.x), snap(junction));
+        this.cropTo(w.img, fl.h, junction - fl.originY * fl.h * S, w.water);
+        w.foam.setPosition(snap(w.x), w.water).setAlpha(k > 0.05 ? 1 : 0);
+        if (!w.blown && t >= 0.72) {
+          w.blown = true; // reuse as "slip-under splash done"
+          this.bigSplash(w.x, w.water, w.scale * 0.7, w.c);
+        }
+      } else if (w.mode === 'surface' || w.mode === 'quick') {
         // Rise → roll along the surface (blow!) → sink.
         const r = w.mode === 'quick' ? 0.3 : 0.24, f = w.mode === 'quick' ? 0.6 : 0.7;
         w.e = t < r ? smooth(t / r) : t < f ? 1 : 1 - smooth((t - f) / (1 - f));
@@ -263,7 +317,27 @@ export class PhotoScene extends Phaser.Scene {
           this.blow(w.x + facing * 140 * w.scale, w.water, w.scale);
         }
         const bob = t >= r && t < f ? Math.sin((t - r) * 18) * 1.5 : 0;
-        const baseY = w.water + (1 - w.e) * (finH + 8) - w.e * 20 * w.scale + bob;
+        // At the peak the back is up far enough to show the whole saddle patch.
+        const baseY = w.water + (1 - w.e) * (finH + 8) - w.e * this.backUp(w) * w.scale * S + bob;
+        w.img.setPosition(snap(w.x), snap(baseY));
+        this.cropTo(w.img, w.side.h, baseY - w.side.originY * w.side.h * S, w.water);
+        w.foam.setPosition(snap(w.x), w.water).setAlpha(w.e > 0.05 ? Math.min(1, w.e * 1.4) : 0);
+      } else if (w.mode === 'porpoise') {
+        // A few rolling breaths in a row: head and blow, then the back and the little dorsal fin
+        // arch over and slip under. Before a deep dive the last roll arches high: the tail is next.
+        const roll = Math.min(w.rolls - 1, Math.floor(t * w.rolls));
+        const l = t * w.rolls - roll;
+        const last = roll === w.rolls - 1;
+        const arch = w.diving && last ? 1 : 0;
+        const peak = 0.85 + 0.15 * arch;
+        w.e = peak * (l < 0.3 ? smooth(l / 0.3) : l < 0.55 + 0.1 * arch ? 1 : 1 - smooth((l - 0.55 - 0.1 * arch) / (0.45 - 0.1 * arch)));
+        if (l < 0.2 && w.blown) w.blown = false; // a new roll, a new breath
+        if (!w.blown && l >= 0.25) {
+          w.blown = true;
+          this.blow(w.x + facing * 140 * w.scale, w.water, w.scale);
+          if (arch && (w === this.whales[0] || w.c > 0.5)) toast(this, 'Big arch… here comes the tail!', 120);
+        }
+        const baseY = w.water + (1 - w.e) * (finH + 8) - w.e * (this.backUp(w) + 6 * arch) * w.scale * S;
         w.img.setPosition(snap(w.x), snap(baseY));
         this.cropTo(w.img, w.side.h, baseY - w.side.originY * w.side.h * S, w.water);
         w.foam.setPosition(snap(w.x), w.water).setAlpha(w.e > 0.05 ? Math.min(1, w.e * 1.4) : 0);
@@ -284,7 +358,11 @@ export class PhotoScene extends Phaser.Scene {
         const rise = w.mode === 'lunge' ? 150 * w.scale : 115 * w.scale;
         const a = w.mode === 'lunge' ? 0.25 : 0.3, hold = w.mode === 'lunge' ? 0.45 : 0.75;
         const k = t < a ? smooth(t / a) : t < hold ? 1 : 1 - smooth((t - hold) / (1 - hold));
-        w.e = 0.15 * k; // the fin stays underwater: not an ID shot
+        // A spy-hop shows off the eye patch (an orca ID shot); otherwise the fin stays underwater.
+        if (w.mode === 'spyhop' && w.profile.features.eye) {
+          w.e = k;
+          w.view = 'eye';
+        } else w.e = 0.15 * k;
         const top = w.water - k * rise;
         w.img.setPosition(snap(w.x), snap(top));
         this.cropTo(w.img, w.up.h, top, w.water);
@@ -292,13 +370,24 @@ export class PhotoScene extends Phaser.Scene {
       }
 
       if (t >= 1) {
+        const dive = w.mode === 'porpoise' && w.diving;
         w.mode = 'under';
         w.e = 0;
         w.img.setVisible(false).setAngle(0).setCrop();
         w.foam.setAlpha(0);
+        if (dive) this.surface(w, 'fluke'); // straight from the last roll into the fluke-up
       }
     }
-    this.exposure = this.whales[0]?.mode === 'surface' || this.whales[0]?.mode === 'quick' ? this.whales[0].e : 0;
+    const lead = this.whales[0];
+    this.exposure = lead && (lead.mode === 'surface' || lead.mode === 'quick' || lead.mode === 'porpoise') ? lead.e : 0;
+  }
+
+  /**
+   * How far the top of the back rises above the water at a surfacing (art px). Orcas show the
+   * whole saddle patch; a humpback only rolls its dark back and little fin out, never its white belly.
+   */
+  private backUp(w: PhotoWhale) {
+    return w.fluke ? 7 : SURFACED_BACK / 2;
   }
 
   /** Show only the rows of an image that are above its water line. */
@@ -552,20 +641,27 @@ export class PhotoScene extends Phaser.Scene {
     const vx = this.viewfinder.x, vy = this.viewfinder.y;
 
     let bestQ = 0;
+    let bestView: IdView = 'side';
     let behavior: string | null = null;
     for (const w of this.whales) {
       if (w.mode === 'under') continue;
       const finH = w.side.finH * S;
-      // Aim point: the middle of the fin for a normal surfacing, the body for the rest.
-      const ax = w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge' ? w.img.x : w.x;
-      const ay = w.mode === 'breach' ? w.img.y : w.mode === 'spyhop' || w.mode === 'lunge' ? w.img.y + 20 * w.scale : w.img.y - finH * 0.4;
+      // Aim point: the middle of the fin for a normal surfacing, the eye patch for a spy-hop,
+      // the middle of the flukes, or the body for the rest.
+      const ax = w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge' || w.mode === 'fluke' ? w.img.x : w.x;
+      const ay = w.mode === 'breach' ? w.img.y
+        : w.mode === 'spyhop' ? w.img.y + 60 * w.scale
+        : w.mode === 'lunge' ? w.img.y + 20 * w.scale
+        : w.mode === 'fluke' ? w.img.y - w.fluke!.hw * 0.3 * S
+        : w.img.y - finH * 0.4;
       const centered = Phaser.Math.Clamp(1 - (Math.abs(vx - ax) / 150 + Math.abs(vy - ay) / 130), 0, 1);
       const closeness = 0.55 + 0.45 * Phaser.Math.Clamp((w.scale - 0.3) / 0.42, 0, 1);
       const blur = w.mode === 'breach' ? 0.7 : 1;
-      const q = Math.pow(w.e, 1.5) * centered * closeness * blur;
+      const finOnly = w.view === 'side' && w.profile.features.fluke ? HUMPBACK_FIN_ID : 1;
+      const q = Math.pow(w.e, 1.5) * centered * closeness * blur * finOnly;
       const id = w.profile.id;
-      this.best.set(id, Math.max(this.best.get(id) ?? 0, q));
-      bestQ = Math.max(bestQ, q);
+      if (q > (this.best.get(id)?.q ?? 0)) this.best.set(id, { q, view: w.view });
+      if (q > bestQ) [bestQ, bestView] = [q, w.view];
       if (centered > 0.35 && !w.bonusTaken && (w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge')) {
         w.bonusTaken = true;
         const floyd = w.mode === 'breach' && !!w.breachTex;
@@ -587,8 +683,9 @@ export class PhotoScene extends Phaser.Scene {
       GameState.log.push(`Photographed a ${fresh.name}`);
     }
 
-    const msg = behavior
-      ?? (bestQ > 0.7 ? 'Great ID shot!' : bestQ > 0.35 ? 'Okay shot…' : bestQ > 0.05 ? 'Too far, or mostly splash.'
+    const great = { side: 'Great ID shot!', eye: 'Great eye patch shot!', fluke: 'FLUKE SHOT! 📸 Perfect for ID.' }[bestView];
+    const msg = (bestQ > 0.7 && bestView !== 'side' ? great : behavior)
+      ?? (bestQ > 0.7 ? great : bestQ > 0.35 ? 'Okay shot…' : bestQ > 0.05 ? 'Too far, or mostly splash.'
         : eagle ? `BALD EAGLE! 🦅 +${EAGLE_POINTS}` : fresh ? `Nice ${fresh.name}!` : inFrame.length ? `Another ${inFrame[0].name}.` : 'Just water. 🌊');
     toast(this, msg, 90);
     // A good whale shot with an eagle in it too: still say so.
@@ -605,8 +702,8 @@ export class PhotoScene extends Phaser.Scene {
     this.finished = true;
     toast(this, 'Long dive… let’s check the photos!', 200);
     // The best photo of any whale goes to the ID guide (the encounter whale wins ties).
-    let id = this.whale.id, q = this.best.get(id) ?? 0;
-    for (const [other, oq] of this.best) if (oq > q + 0.05) [id, q] = [other, oq];
-    this.time.delayedCall(1500, () => this.scene.start(SCENES.Identify, { whaleId: id, quality: q }));
+    let id = this.whale.id, best = this.best.get(id) ?? { q: 0, view: this.whale.features.fluke ? 'fluke' : 'side' as IdView };
+    for (const [other, b] of this.best) if (b.q > best.q + 0.05) [id, best] = [other, b];
+    this.time.delayedCall(1500, () => this.scene.start(SCENES.Identify, { whaleId: id, quality: best.q, view: best.view }));
   }
 }

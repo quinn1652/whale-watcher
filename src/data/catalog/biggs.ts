@@ -232,6 +232,7 @@ export const BIGGS = [
     notes: ['T036A2 and T036A3 sometimes travel together apart from the rest.'],
     details: {
       T036A: { behaviors: ['grieving'], notes: ['Was seen carrying her calf T036A4 after it died in 2019.'] },
+      T036A1: { notes: ['Had a new calf in September 2026 (OBI); it has no ID number in the guide yet.'] },
       T036A2: { behaviors: ['independent'], travelsWith: ['T036A3'] },
       T036A3: { behaviors: ['independent'], travelsWith: ['T036A2'] },
     },

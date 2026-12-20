@@ -480,6 +480,195 @@ export async function identify(browser, base) {
   await page.close();
 }
 
+/**
+ * ID marks: every living orca and humpback is identifiable, marks the guide describes are
+ * used, relatives look different, and eye-patch / fluke photos lead to matching ID cards.
+ * Also paints a gallery of families (.shots/idmarks-gallery-*.png) to eyeball the art.
+ */
+export async function idmarks(browser, base) {
+  let page = await openPage(browser, base, '?scene=Boat');
+  await sleep(1500);
+  const d = await page.evaluate(() => {
+    const c = window.__catalog;
+    const pool = (sp) => c.identifiable(sp);
+    const f = (id) => c.getWhale(id).features;
+    // Relatives too alike to tell apart, in either view.
+    const alike = [];
+    for (const sp of ['srkw', 'biggs']) {
+      const byFam = new Map();
+      for (const w of pool(sp)) byFam.set(w.catalog.group, [...(byFam.get(w.catalog.group) ?? []), w]);
+      for (const ws of byFam.values()) {
+        for (let i = 0; i < ws.length; i++) for (let j = i + 1; j < ws.length; j++) {
+          const a = ws[i].features, b = ws[j].features;
+          // Real marks are exempt (J44 and J45 really are look-alikes); generated ones must differ.
+          const side = !(a.real?.side && b.real?.side) && c.sideDistance(a, b) < 0.6;
+          const eye = !(a.real?.eye && b.real?.eye) && c.eyeDistance(a.eye, b.eye) < 0.5;
+          if (side || eye) alike.push(`${ws[i].id}~${ws[j].id}`);
+        }
+      }
+    }
+    const picks = new Set(Array.from({ length: 80 }, () => c.pickEncounterWhale('biggs')?.id));
+    return {
+      n: { srkw: pool('srkw').length, biggs: pool('biggs').length, humpback: pool('humpback').length, gray: pool('gray').length },
+      everyOrcaHasEye: [...pool('srkw'), ...pool('biggs')].every((w) => w.features.eye),
+      everyHumpbackHasFluke: pool('humpback').every((w) => w.features.fluke),
+      saddles: Object.fromEntries(['J47', 'J16', 'J42', 'K27', 'L94', 'L118'].map((id) => [id, f(id).saddle])),
+      j47nicks: f('J47').nicks, j65calf: f('J65').calf, j35calf: !!f('J35').calf,
+      bigMamaCompanions: c.travelCompanions('BCY0324').map((w) => w.id),
+      alike, picks: picks.size,
+    };
+  });
+  check(d.n.srkw === 77 && d.n.biggs > 200 && d.n.humpback >= 5 && d.n.gray === 0, `every living orca and recent humpback is identifiable (${JSON.stringify(d.n)})`);
+  check(d.everyOrcaHasEye && d.everyHumpbackHasFluke, 'orcas have eye patches, humpbacks have flukes');
+  const s = d.saddles;
+  check(s.J47 === 'finger' && s.J16 === 'finger' && s.J42 === 'hook' && s.K27 === 'closed' && s.L94 === 'hook' && s.L118 === 'finger',
+    `left saddles follow the guide's descriptions (${JSON.stringify(s)})`);
+  check(d.j47nicks.length >= 1 && d.j47nicks.some((n) => n > 0.3 && n < 0.6), `Notch has his notch mid-fin (${d.j47nicks})`);
+  check(d.j65calf && !d.j35calf, 'this year\'s calf (J65) gets newborn orange patches; his mom does not');
+  check(d.bigMamaCompanions.length === 1, `Big Mama travels with her new calf only (${d.bigMamaCompanions.join(', ')})`);
+  check(d.alike.length === 0, `relatives are never look-alikes (${d.alike.length}: ${d.alike.slice(0, 6).join(', ')})`);
+  check(d.picks >= 25, `Bigg's encounters vary (${d.picks} different whales in 80 trips)`);
+
+  // Gallery of ID cards for a few families, painted with the game's own art code.
+  for (const [name, group, view] of [['jpod', 'J16s', 'side'], ['jpod-eyes', 'J17s', 'eye'], ['jpod-eyes2', 'J11s', 'eye'], ['kpod', 'K12s', 'side'], ['biggs', 'T36As', 'side'], ['flukes', "Big Mama's family", 'fluke'], ['flukes2', 'Puget Sound humpbacks', 'fluke']]) {
+    await page.evaluate(async ({ group, view }) => {
+      const art = await import('/src/art/whaleArt.ts');
+      const c = window.__catalog;
+      const ws = c.identifiable(group.includes('humpback') || group.includes('Mama') ? 'humpback' : /^[JKL]/.test(group) ? 'srkw' : 'biggs').filter((w) => w.catalog.group === group).slice(0, 8);
+      document.getElementById('gallery')?.remove();
+      const cv = document.createElement('canvas');
+      cv.id = 'gallery';
+      cv.width = 4 * 76; cv.height = Math.ceil(ws.length / 4) * 84;
+      Object.assign(cv.style, { position: 'fixed', left: '0', top: '0', width: `${cv.width * 3}px`, height: `${cv.height * 3}px`, imageRendering: 'pixelated', background: '#fff', zIndex: 10 });
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      ws.forEach((w, i) => {
+        const x = (i % 4) * 76 + 2, y = Math.floor(i / 4) * 84 + 2;
+        art.paintIdView(ctx, view, w.species, w.features, x, y, 72, 70);
+        ctx.fillStyle = '#123'; ctx.font = '8px monospace'; ctx.fillText(w.id, x + 2, y + 79);
+      });
+      document.body.appendChild(cv);
+    }, { group, view });
+    await sleep(200);
+    await shot(page, `idmarks-gallery-${name}`);
+  }
+  // Whole bodies, side by side: humpbacks (long, small knobby dorsal, white flippers and belly) vs an orca.
+  await page.evaluate(async () => {
+    const art = await import('/src/art/whaleArt.ts');
+    const c = window.__catalog;
+    const ids = ['BCY0324', c.identifiable('humpback')[5].id, 'J27'];
+    document.getElementById('gallery')?.remove();
+    const cv = document.createElement('canvas');
+    cv.id = 'gallery'; cv.width = 480; cv.height = 270;
+    Object.assign(cv.style, { position: 'fixed', left: '0', top: '0', width: '960px', height: '540px', imageRendering: 'pixelated', zIndex: 10 });
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#7fb0c8'; ctx.fillRect(0, 0, cv.width, cv.height);
+    let y = 4;
+    for (const id of ids) {
+      const w = c.getWhale(id);
+      const sz = art.whaleCanvasSize(w.species, w.features, 1);
+      art.paintWhale(ctx, w.species, w.features, 8 + sz.ox, y + sz.oy, 1);
+      ctx.fillStyle = '#123'; ctx.font = '8px monospace'; ctx.fillText(id, 2, y + 8);
+      y += sz.h + 2;
+    }
+    document.body.appendChild(cv);
+  });
+  await sleep(200);
+  await shot(page, 'idmarks-bodies');
+  await page.close();
+
+  // A spy-hop is an eye-patch ID shot.
+  const photo = (fn) => `(() => { const s = window.__game.scene.getScene('Photo'); ${fn} })()`;
+  page = await openPage(browser, base, '?scene=Photo&whaleId=J27');
+  await sleep(600);
+  await page.evaluate(photo(`const w = s.whales[0]; w.mode = 'under'; w.img.setVisible(false); s.surface(w, 'spyhop');`));
+  await sleep(1700);
+  let w = await page.evaluate(photo(`const w = s.whales[0]; return { x: w.img.x, y: w.img.y + 60 * w.scale, view: w.view, e: w.e };`));
+  check(w.view === 'eye' && w.e > 0.9, `a spy-hop shows the eye patch (${JSON.stringify(w)})`);
+  await page.mouse.move(w.x, w.y);
+  await page.mouse.click(w.x, w.y);
+  await sleep(150);
+  w = await page.evaluate(photo(`return s.best.get(s.whales[0].profile.id);`));
+  check(w?.view === 'eye' && w.q > 0.3, `…and a photo of it counts as an eye-patch ID (${JSON.stringify(w)})`);
+  await shot(page, 'idmarks-spyhop');
+  await page.close();
+
+  // A humpback lifts its fluke.
+  page = await openPage(browser, base, '?scene=Photo&whaleId=BCY0324');
+  await sleep(600);
+  await page.evaluate(photo(`const w = s.whales[0]; w.mode = 'under'; w.img.setVisible(false); s.surface(w, 'fluke');`));
+  await sleep(2000);
+  w = await page.evaluate(photo(`const w = s.whales[0]; return { x: w.img.x, y: w.img.y - w.fluke.hw * 0.3 * 2, view: w.view, e: w.e, key: w.img.texture.key };`));
+  check(w.view === 'fluke' && w.e > 0.9 && w.key.startsWith('fluke-'), `a humpback fluke-up shows the fluke underside (${JSON.stringify(w)})`);
+  await page.mouse.move(w.x, w.y);
+  await page.mouse.click(w.x, w.y);
+  await sleep(150);
+  w = await page.evaluate(photo(`return s.best.get(s.whales[0].profile.id);`));
+  check(w?.view === 'fluke' && w.q > 0.4, `…and a photo of it counts as a fluke ID (${JSON.stringify(w)})`);
+  await shot(page, 'idmarks-fluke-up');
+  await page.close();
+
+  // Humpbacks porpoise: a few rolling breaths, then (on a dive) the fluke comes up.
+  const watchRolls = async (move) => {
+    page = await openPage(browser, base, '?scene=Photo&whaleId=BCY0324');
+    await sleep(600);
+    await page.evaluate(photo(`const w = s.whales[0]; w.mode = 'under'; w.img.setVisible(false); s.surface(w, '${move}');`));
+    const seen = { rolls: 0, peak: 0, fluke: false, modes: [] };
+    let up = false;
+    for (let i = 0; i < 90; i++) {
+      await sleep(120);
+      const st = await page.evaluate(photo(`const w = s.whales[0]; return { mode: w.mode, e: w.e, view: w.view };`));
+      if (seen.modes.at(-1) !== st.mode) seen.modes.push(st.mode);
+      if (st.mode === 'porpoise') {
+        seen.peak = Math.max(seen.peak, st.e);
+        if (!up && st.e > 0.6) seen.rolls++;
+        up = st.e > 0.3 ? up || st.e > 0.6 : false;
+        if (seen.rolls === 1 && st.e > 0.8 && !seen.shot) {
+          seen.shot = true;
+          await shot(page, `idmarks-porpoise-${move}`);
+        }
+      }
+      if (st.view === 'fluke' && st.e > 0.9) seen.fluke = true;
+      if (st.mode === 'under' && seen.modes.length > 1) break;
+    }
+    await page.close();
+    delete seen.shot;
+    return seen;
+  };
+  let rolls = await watchRolls('dive');
+  check(rolls.rolls >= 2 && rolls.fluke && rolls.modes.join() === 'porpoise,fluke,under', `a humpback dive: rolls at the surface, then flukes (${JSON.stringify(rolls)})`);
+  rolls = await watchRolls('porpoise');
+  check(rolls.rolls >= 2 && !rolls.fluke && rolls.modes.join() === 'porpoise,under', `…and sometimes just rolls and slips under, no fluke (${JSON.stringify(rolls)})`);
+
+  // ID guide pages for an eye-patch photo and a fluke photo.
+  const id = (fn) => `(() => { const s = window.__game.scene.getScene('Identify'); ${fn} })()`;
+  page = await openPage(browser, base, '?scene=Identify&whaleId=J27&quality=0.9&view=eye');
+  await sleep(1200);
+  await shot(page, 'idmarks-eye-family');
+  let card = await page.evaluate(id(`return s.familyCards.find((c) => c.key === s.whale.catalog.group);`));
+  await page.mouse.click(card.x, card.y);
+  await sleep(300);
+  await page.mouse.click(960 - 150, 505);
+  await sleep(500);
+  let st = await page.evaluate(id(`return { view: s.view, ids: s.whaleCards.map((c) => c.id), keys: s.children.list.filter((o) => o.type === 'Image').map((o) => o.texture.key).filter((k) => k.startsWith('idview-eye')).length };`));
+  check(st.view === 'eye' && st.ids.length === 3 && st.keys >= 3, `eye-patch photo → eye-patch cards (${JSON.stringify(st)})`);
+  await shot(page, 'idmarks-eye-cards');
+  await page.close();
+
+  page = await openPage(browser, base, '?scene=Identify&whaleId=BCY0324&quality=0.9&view=fluke');
+  await sleep(1200);
+  st = await page.evaluate(id(`return { view: s.view, fam: s.familyCards.length, ids: s.whaleCards.map((c) => c.id) };`));
+  check(st.view === 'fluke' && st.fam === 0 && st.ids.length === 3, `fluke photo → fluke cards, no family step (${JSON.stringify(st)})`);
+  await shot(page, 'idmarks-fluke-cards');
+  card = await page.evaluate(id(`return s.whaleCards.find((c) => c.id === s.whale.id);`));
+  await page.mouse.click(card.x, card.y);
+  await sleep(300);
+  const txt = await page.evaluate(id(`return s.children.list.filter((c) => c.type === 'Text').map((c) => c.text).join(' | ');`));
+  check(txt.includes('YES!'), 'matching the fluke identifies Big Mama');
+  await shot(page, 'idmarks-fluke-reveal');
+  await page.close();
+}
+
 /** Guest questions: a correct and a sassy answer every time, shuffled; sass earns a star. */
 export async function questions(browser, base) {
   const page = await openPage(browser, base, '?scene=Boat');
@@ -546,6 +735,9 @@ export async function minigames(browser, base) {
   const boat = (fn) => page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); ${fn} })()`);
   await sleep(1500);
   await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {};`);
+  // Let the trip's opening moments (announcements) pass, so the first offer isn't skipped as busy.
+  await sleep(3000);
+  for (let i = 0; i < 20 && (await boat(`return b.ui.busy;`)); i++) await sleep(250);
   const dive = () => boat(`b.startEncounter('srkw', 'port'); b.endEncounter();`);
 
   // Dive 1: decline. Dive 2: accept the other game. Dive 3: nothing left to offer.
@@ -720,5 +912,108 @@ export async function newtrip(browser, base) {
   check(!st.busy && st.ready, `second trip: the UI isn't stuck busy (${JSON.stringify(st)})`);
   check(await walks(), 'second trip: Sam walks');
   await shot(page, 'newtrip-second');
+  await page.close();
+}
+
+/**
+ * Fin cards: every whale with measured fin/saddle data (src/data/finCards.ts) uses it, and its
+ * side-view ID card is saved to .shots/fincards/<id>.png (plus a gallery) to compare by eye.
+ */
+export async function fincards(browser, base) {
+  const fs = await import('node:fs');
+  const page = await openPage(browser, base, '?scene=Boat');
+  await sleep(1500);
+  const d = await page.evaluate(async () => {
+    const art = await import('/src/art/whaleArt.ts');
+    const { FIN_CARDS } = await import('/src/data/finCards.ts');
+    const c = window.__catalog;
+    const ids = Object.keys(FIN_CARDS);
+    const missing = ids.filter((id) => !c.findWhale(id));
+    const unused = ids.filter((id) => c.findWhale(id) && !c.getWhale(id).features.real?.side);
+    const pngs = {};
+    for (const id of ids) {
+      if (!c.findWhale(id)) continue;
+      const w = c.getWhale(id);
+      const cv = document.createElement('canvas');
+      cv.width = 72; cv.height = 70;
+      art.paintIdView(cv.getContext('2d'), 'side', w.species, w.features, 0, 0, 72, 70);
+      pngs[id] = cv.toDataURL('image/png');
+    }
+    // A gallery of the first 24, at 3x.
+    const g = document.createElement('canvas');
+    const list = ids.filter((id) => pngs[id]).slice(0, 24);
+    g.width = 8 * 76; g.height = Math.ceil(list.length / 8) * 84;
+    Object.assign(g.style, { position: 'fixed', left: '0', top: '0', width: `${g.width * 2}px`, height: `${g.height * 2}px`, imageRendering: 'pixelated', background: '#fff', zIndex: 10 });
+    const ctx = g.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, g.width, g.height);
+    list.forEach((id, i) => {
+      const w = c.getWhale(id), x = (i % 8) * 76 + 2, y = Math.floor(i / 8) * 84 + 2;
+      art.paintIdView(ctx, 'side', w.species, w.features, x, y, 72, 70);
+      ctx.fillStyle = '#123'; ctx.font = '8px monospace'; ctx.fillText(id, x + 2, y + 79);
+    });
+    document.body.appendChild(g);
+    return { n: ids.length, missing, unused, pngs };
+  });
+  check(d.missing.length === 0, `every fin card is a catalog whale (${d.missing.join(', ')})`);
+  check(d.unused.length === 0, `every fin card is used (${d.unused.join(', ')})`);
+  fs.mkdirSync('.shots/fincards', { recursive: true });
+  for (const [id, url] of Object.entries(d.pngs)) fs.writeFileSync(`.shots/fincards/${id}.png`, Buffer.from(url.split(',')[1], 'base64'));
+  await sleep(200);
+  await shot(page, 'fincards-gallery');
+  await page.close();
+}
+
+/**
+ * Startup smoothness: frame times over the first seconds of a trip, plus the functions that
+ * use the most CPU (from a profile) so a slow start points at its cause.
+ */
+export async function startup(browser, base) {
+  const page = await browser.newPage();
+  // A MacBook-sized window on a Retina screen, starting from the title like a player does.
+  await page.setViewport({ width: 1440, height: 820, deviceScaleFactor: 2 });
+  const cdp = await page.createCDPSession();
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+  await page.evaluateOnNewDocument(() => {
+    window.__frames = [];
+    let last = performance.now();
+    const tick = (t) => { window.__frames.push([t, t - last]); last = t; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+  await cdp.send('Profiler.start');
+  await page.goto(`${base}/`);
+  await sleep(2500);
+  await page.keyboard.press('Space');
+  await sleep(8000);
+  const { profile } = await cdp.send('Profiler.stop');
+  console.log('  renderer:', await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unknown';
+  }));
+  const frames = await page.evaluate(() => window.__frames);
+  // From pressing start on the title (2.5 s in), report long frames per second.
+  const t0 = frames[0]?.[0] ?? 0;
+  const late = frames.filter(([t]) => t - t0 > 2500);
+  const long = late.filter(([, d]) => d > 34);
+  const bySec = {};
+  for (const [t, d] of late) {
+    const s = Math.floor((t - t0) / 1000);
+    bySec[s] = bySec[s] ?? { n: 0, max: 0 };
+    bySec[s].n++; bySec[s].max = Math.max(bySec[s].max, Math.round(d));
+  }
+  console.log('  frames per second (count / worst ms):', Object.entries(bySec).map(([s, v]) => `${s}s:${v.n}/${v.max}`).join(' '));
+  // Self time per function.
+  const self = new Map();
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+  const dt = profile.timeDeltas;
+  profile.samples.forEach((id, i) => {
+    const n = byId.get(id), f = n.callFrame;
+    const key = `${f.functionName || '(anon)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`;
+    self.set(key, (self.get(key) ?? 0) + (dt[i] ?? 0) / 1000);
+  });
+  const top = [...self.entries()].filter(([k]) => !/^\((idle|program|garbage collector)\)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  console.log('  top CPU (ms):\n' + top.map(([k, v]) => `    ${v.toFixed(0).padStart(6)}  ${k}`).join('\n'));
+  check(long.length <= 3, `no stutter after load (${long.length} frames over 34 ms in ${late.length})`);
   await page.close();
 }

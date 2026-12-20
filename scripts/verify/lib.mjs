@@ -37,7 +37,7 @@ export async function openPage(browser, base, query, viewport = { width: 960, he
   return page;
 }
 
-export async function launch() {
+export async function launch({ gpu = false } = {}) {
   await mkdir(OUT, { recursive: true });
   // A fresh throwaway Chrome profile per run, kept inside the repo (gitignored .shots/)
   // instead of the system temp dir; removed when the browser closes.
@@ -46,7 +46,7 @@ export async function launch() {
     executablePath: CHROME,
     headless: 'new',
     userDataDir,
-    args: ['--enable-unsafe-swiftshader'],
+    args: gpu ? ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'] : ['--enable-unsafe-swiftshader'],
   });
   // Chrome may still be flushing the profile as it exits, so retry and never fail the run over it.
   browser.once('disconnected', () =>

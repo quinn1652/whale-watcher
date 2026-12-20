@@ -82,6 +82,9 @@ export function spokenId(id: string): string {
 
 export const isAlive = (w: CatalogWhale) => w.status === 'alive';
 
+/** In-game year, for ages (whales born this year are calves). */
+export const GAME_YEAR = 2026;
+
 export function children(id: string): CatalogWhale[] {
   const w = findWhale(id);
   const keys = new Set([w?.id ?? id, ...(w?.altIds ?? [])]);
@@ -110,10 +113,16 @@ export function withBehavior(b: Behavior, species?: Species): CatalogWhale[] {
 /**
  * Who you'd plausibly see together with this whale on a given day: nobody for a solo whale
  * (or his usual buddy), otherwise his living family group. Doesn't include the whale itself.
+ * Humpbacks and grays don't travel in families: only a mother with this year's calf.
  */
 export function travelCompanions(id: string): CatalogWhale[] {
   const w = findWhale(id);
   if (!w) return [];
+  if (w.species !== 'srkw' && w.species !== 'biggs') {
+    const calf = (c: CatalogWhale) => isAlive(c) && !!c.born && c.born >= GAME_YEAR - 1;
+    if (calf(w)) return [mother(w.id)].filter((m): m is CatalogWhale => !!m && isAlive(m));
+    return children(w.id).filter(calf);
+  }
   if (w.behaviors.includes('solo')) {
     return w.travelsWith
       .map((t) => findWhale(t))

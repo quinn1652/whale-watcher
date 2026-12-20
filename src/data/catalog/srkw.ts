@@ -3,6 +3,10 @@
 // statuses are as of the read date. Key ancestors (J1 Ruffles, L41 Mega...) are included
 // as past members so family links resolve.
 //
+// Updated Dec 20, 2026 from the Center for Whale Research 2026 census (as of July 1, 2026:
+// 76 whales, J 27 / K 15 / L 34; reported by the Puget Sound Institute, Oct 12, 2026):
+// J64 died, K47 is K43's daughter, L130 is L91's calf, and L129 died.
+//
 // Saddle patch vocabulary from the guide: closed, open, finger (a dark finger reaching
 // into the gray), hook / checkmark, vertical notch. Left and right sides often differ.
 
@@ -102,9 +106,8 @@ export const SRKW = [
       'J26 | Mike | M | 1991 | mom=J16',
       'J36 | Alki | F | 1999 | mom=J16 dad=L41',
       'J42 | Echo | F | 2007 | mom=J16 dad=J26',
-      'J64 | | ? | 2025 | mom=J42 status=unconfirmed',
     ],
-    past: ['J50 | Scarlet | F | 2014-? | mom=J16', 'J52 | Sonic | ? | -2017 | mom=J36 dad=J26'],
+    past: ['J50 | Scarlet | F | 2014-? | mom=J16', 'J52 | Sonic | ? | -2017 | mom=J36 dad=J26', 'J64 | | ? | 2025-2025 | mom=J42'],
     details: {
       J16: {
         behaviors: ['matriarch'],
@@ -123,9 +126,9 @@ export const SRKW = [
       },
       J42: {
         traits: ['Open hook saddles on both sides; the right one is nearly identical to her mother J16\'s.'],
-        notes: ['Named for echolocation.', 'Her first viable calf (J64) was seen Sept 18, 2025.'],
+        notes: ['Named for echolocation.', 'Her first calf to be seen alive (J64) was first seen Sept 18, 2025, but went missing about a month later.'],
       },
-      J64: { notes: ['Calf of J42 first seen Sept 18, 2025; mentioned in her profile but not on the guide\'s current J Pod roster.'] },
+      J64: { notes: ['Calf of J42 first seen Sept 18, 2025; not seen with J Pod on Oct 23, 2025. The CWR 2026 census counts it as a birth and a death.'] },
       J50: { notes: ['Born with rake marks from a difficult birth that other whales may have helped with.'] },
     },
   }),
@@ -223,6 +226,7 @@ export const SRKW = [
       'K33 | Tika | M | 2001 | mom=K22 dad=L41',
       'K37 | Rainshadow | M | 2003 | mom=K12 dad=J1',
       'K43 | Saturna | F | 2010 | mom=K12 dad=J1',
+      'K47 | | F | 2025 | mom=K43',
     ],
     notes: ['K Pod is the smallest pod and ranges from BC to Northern California; it visited Monterey Bay twice in March 2025.'],
     details: {
@@ -241,7 +245,8 @@ export const SRKW = [
         traits: ['Fresh notch in the middle of his dorsal fin\'s trailing edge since summer 2024, probably from orca teeth.'],
         notes: ['Wore a research suction-cup tag in Sept 2020.', 'Eye patch on the 2020-21 Lib Tech snowboard.'],
       },
-      K43: { traits: ['Open saddles on both sides with dark, brushstroke-like streaks.'], notes: ['Named after Saturna Island.'] },
+      K43: { traits: ['Open saddles on both sides with dark, brushstroke-like streaks.'], notes: ['Named after Saturna Island.', 'Mother of K47, the first K Pod calf since 2022 (CWR 2026 census).'] },
+      K47: { travelsWith: ['K43', 'K36'], notes: ['Found from shore in Shoreline, WA on Dec 9, 2025. The CWR 2026 census confirmed her as a female and K43\'s calf.'] },
     },
   }),
   srkw('K', {
@@ -296,13 +301,6 @@ export const SRKW = [
         behaviors: ['hunter'],
         fact: 'Researchers tagged K35 Sonata and recorded him diving 500 feet to catch a salmon: echolocation clicks, a buzz, then a crunch!',
       },
-    },
-  }),
-  srkw('K', {
-    key: 'K-unassigned',
-    members: ['K47 | | ? | 2025'],
-    details: {
-      K47: { travelsWith: ['K36', 'K43'], notes: ['Found from shore in Shoreline, WA on Dec 9, 2025. Seen in the echelon position of both K36 and K43; mother not yet known.'] },
     },
   }),
 
@@ -381,7 +379,7 @@ export const SRKW = [
   srkw('L', {
     key: 'L32s', matriarch: 'L22', travelsWith: ['L11s', 'L25s'],
     members: ['L22 | Spirit | F | ~1971 | mom=L32', 'L87 | Onyx | M | 1992 | mom=L32'],
-    past: ['L32 | Olympia | F | -?', 'L89 | Solstice | M | -2022 | mom=L22'],
+    past: ['L32 | Olympia | F | -2005', 'L89 | Solstice | M | -2022 | mom=L22'],
     details: {
       L22: { behaviors: ['babysitter'], notes: ['All three of her calves have died. She now travels with the Greater L12s and helps look after young L127.'] },
       L87: {
@@ -400,11 +398,17 @@ export const SRKW = [
       'L110 | Midnight | M | 2007 | mom=L83',
       'L115 | Mystic | M | 2010 | mom=L47',
       'L122 | Magic | M | 2015 | mom=L91',
+      'L130 | | ? | 2026 | mom=L91',
     ],
     past: ['L47 | Marina | F | -?', 'L21 | | F | -?'],
     notes: ['Every L47 has a name starting with M.'],
     details: {
       L91: { traits: ['Fully closed saddles; a very small nick near the top of her fin\'s trailing edge.'], travelsWith: ['L130'] },
+      L130: {
+        traits: ['Right eye patch has a jagged, scratch-like mark off the top.'],
+        travelsWith: ['L91'],
+        notes: ['First seen June 14, 2026 traveling with L91. The CWR 2026 census lists L91 as the mother.'],
+      },
       L110: { behaviors: ['vulnerable'] },
       L115: { traits: ['Left saddle closed; right fully open with an hourglass shape near the base and a short, thick finger.'] },
       L122: { traits: ['One saddle partly open with a short pointed finger; the right is closed with a small finger at the top.'] },
@@ -471,13 +475,10 @@ export const SRKW = [
   }),
   srkw('L', {
     key: 'L-unassigned',
-    members: ['L130 | | ? | 2026'],
+    members: [],
+    past: ['L129 | | ? | 2026-2026'],
     details: {
-      L130: {
-        traits: ['Right eye patch has a jagged, scratch-like mark off the top.'],
-        travelsWith: ['L91'],
-        notes: ['First seen June 14, 2026 traveling with L91; mother not yet known.'],
-      },
+      L129: { notes: ['Photographed in a single encounter in 2026 and never seen again. Its mother was never confirmed; L55 or L103 is most likely (CWR 2026 census).'] },
     },
   }),
 ];

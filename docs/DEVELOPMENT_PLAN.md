@@ -91,7 +91,7 @@ src/
     whaleArt.ts         pixel-art side-view whales (from each whale's data) + photo backdrops
   data/                 ← most content edits happen here
     boatLayout.ts       ASCII deck plan
-    whales.ts           photo-ID roster (catalog ID + fin shape, nicks, saddle)
+    whales.ts           photo-ID: ID marks (fin, saddle, eye patch, fluke) for every living orca/humpback
     catalog/            every whale in the ID guides: family, traits, behaviors, stories
     locations.ts        real places + sighting odds + wildlife
     geo.ts              trip route: water-only paths between stops
@@ -151,7 +151,7 @@ Cut from the MVP if short on time: upper deck, coworker characters, more species
 
 ### M2 — Polish (January)
 - Touch controls: tap-to-walk, on-screen interact button
-- Humpback fluke-ID shots (humpbacks are ID'd by the underside of the tail, not the dorsal fin)
+- ~~Humpback fluke-ID shots~~ done Dec 20, along with eye-patch IDs from spy-hops, left-side saddle shapes, and every living orca and humpback being identifiable. Real fins, saddles and eye patches followed the same day (see §6)
 - Species step in the ID flow: "Resident or Bigg's?" before choosing the individual
 - Passengers react: rush to the rail on a sighting, cheer, take phone photos
 - Weather and sea state: fog limits binocular range, swells in the Strait of Juan de Fuca mean more puke
@@ -183,8 +183,9 @@ with Sam.
 
 ### To verify
 - [ ] Each whale in `src/data/whales.ts`: ID, nickname, sex, birth year, pod/matriline, **still alive**, and that the fun fact is accurate
-- [ ] The catalog (`src/data/catalog/`) was transcribed Dec 17, 2026 from Orca Conservancy and Our Wild Puget Sound. Spot-check the roster whales' entries and the behavior tags. Known guide conflicts are noted in the entries (J56 and L86 birth years; J64 is mentioned but not on the J Pod roster)
-- [ ] Fin shapes: tune `height / hook / roundTip / nicks / saddle` so each placeholder fin resembles the real animal
+- [ ] The catalog (`src/data/catalog/`) was transcribed Dec 17, 2026 from Orca Conservancy and Our Wild Puget Sound. Spot-check the roster whales' entries and the behavior tags. Known guide conflicts are noted in the entries (J56 and L86 birth years; whose 2022 and 2025 humpback calves belong to Big Mama)
+  - Dec 20 pass (web sources, not yet confirmed by a person): the 2026 CWR census found no adult or juvenile Resident deaths, so every Resident on the roster was alive as of July 1, 2026. The catalog was updated for J64 (died), K47 (K43's), L129 (died) and L130 (L91's). The roster facts for J35, J26, J27, L87, T137A, T63 and T65A match their sources, including the Sept 12, 2021 K/L Pod run-in with the T65As/T65Bs and Jack's June 1, 2025 breaching off an Anacortes boat. Still to check by a person: the L32 death year (2005, from a fan wiki), Bigg's statuses after Sept 2026, and the fin shapes
+- [ ] Fin shapes and ID marks. Dec 20: fins and saddles of ~100 whales (nearly all Residents; the T18/T19s, T36Bs, T46s, T65As, T99s, T123s, T137s) are measured from the Orca Conservancy matriline illustrations (`finCards.ts`), and every Resident's left eye patch is transcribed from its 2026 eye-patch guide (`eyePatches.ts`). Still generated: most Bigg's fins (their saddles borrow real shapes), Bigg's eye patches, humpback flukes, and fine nicks the illustrations don't show (K37's ragged trailing edge). Have a naturalist eyeball `.shots/fincards/` and the `idmarks` galleries
 - [ ] Location sighting odds in `locations.ts` (ask a naturalist where each species actually turns up)
 - [ ] Place coordinates and the default route (`geo.ts`). Is this a realistic trip from Anacortes?
 - [ ] Current **vessel distance rules**. WA law changed for Southern Residents (a 1,000-yard buffer took effect in 2025); confirm current numbers for all orcas and other whales before showing any in-game

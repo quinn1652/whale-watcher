@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
-import { SPECIES_LABEL, WHALES, getWhale, type WhaleProfile } from '../data/whales';
+import { SPECIES_LABEL, VIEW_LABEL, getWhale, identifiable, viewFor, type IdView, type WhaleProfile } from '../data/whales';
 import { GROUPS, findWhale, groupMembers, mother, spokenId } from '../data/catalog';
-import { CLOSEUP_PX, paintSea, paintSky, paintSplash, paintWhale, whaleCanvasSize } from '../art/whaleArt';
+import { CLOSEUP_PX, idViewTexture, paintIdView, paintSplash, paintWhale, whaleCanvasSize } from '../art/whaleArt';
 import { canvasTexture, rng } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
 import { makeButton } from '../ui/widgets';
@@ -35,12 +35,20 @@ const isRealFamily = (key: string) => !key.endsWith('-unassigned');
 /** Right-hand panel where the steps lay out their cards. */
 const PANEL_X = 460;
 
+/** What to look at when comparing, per view. */
+const HINT: Record<IdView, string> = {
+  side: 'Compare the nicks in the fin and the shape of the saddle patch!',
+  eye: 'Compare the eye patch: its size, how long it is, and the shape of its ends!',
+  fluke: 'Compare the black-and-white pattern and the ragged trailing edge!',
+};
+
 /**
  * IDENTIFY (overlay, follows the Photo overlay). Like on the water, in two steps:
  *  1. Which family? Orcas travel in matrilines, so a naturalist first matches the group
- *     (each card shows a few of its members' fins). Humpbacks and grays skip this step.
+ *     (each card shows a few of its members). Humpbacks skip this step.
  *  2. Which whale? The photographed whale's own family members (plus others if the
- *     family is small): telling relatives apart by nicks and saddle patch.
+ *     family is small), each shown the same way as the photo: fin + saddle patch, eye
+ *     patch, or fluke underside.
  * Low-quality photos are partly hidden by splash, making both harder.
  *
  * The cards on screen are exposed for `npm run verify` as `familyCards` / `whaleCards`.
@@ -48,6 +56,8 @@ const PANEL_X = 460;
 export class IdentifyScene extends Phaser.Scene {
   private whale!: WhaleProfile;
   private quality = 0;
+  /** Which feature the photo shows. */
+  view: IdView = 'side';
   /** Objects of the current step; cleared when the next step starts. */
   private stepObjects: Phaser.GameObjects.GameObject[] = [];
   private familyCorrect: boolean | null = null;
@@ -58,10 +68,11 @@ export class IdentifyScene extends Phaser.Scene {
     super(SCENES.Identify);
   }
 
-  create(data: { whaleId: string; quality: number }) {
+  create(data: { whaleId: string; quality: number; view?: string }) {
     fitToDesign(this, { backdrop: PALETTE.uiPanel });
     this.whale = getWhale(data.whaleId);
     this.quality = data.quality;
+    this.view = viewFor(this.whale, data.view ?? (this.whale.features.fluke ? 'fluke' : 'side'));
     this.stepObjects = [];
     this.familyCorrect = null;
     this.familyCards = [];
@@ -88,13 +99,11 @@ export class IdentifyScene extends Phaser.Scene {
     const px = 40, py = 70, pw = 380, ph = 260;
     // The photo is painted at art resolution (same pixel size as the boat world) and scaled up.
     const S = CLOSEUP_PX;
-    const aw = pw / S, ah = ph / S, horizon = 100;
+    const aw = pw / S, ah = ph / S;
     if (this.textures.exists('id-photo')) this.textures.remove('id-photo');
     canvasTexture(this, 'id-photo', aw, ah, (ctx) => {
-      paintSky(ctx, 0, 0, aw, horizon, 3);
-      paintWhale(ctx, whale.species, whale.features, Math.round((pw / 2 + 40) / S), 92, 0.9);
-      paintSea(ctx, 0, horizon, aw, ah - horizon, 5);
-      paintSplash(ctx, (pw / 2 + 40) / S, horizon + 1, 40, 4);
+      const zoom = { side: 0.8, eye: 0.75, fluke: 0.95 }[this.view];
+      paintIdView(ctx, this.view, whale.species, whale.features, 0, 0, aw, ah, zoom, 3);
       const r = rng(Math.round(quality * 1000) + 17);
       if (quality < 0.7) {
         // Splash obscuring the photo — worse photos hide more.
@@ -105,10 +114,12 @@ export class IdentifyScene extends Phaser.Scene {
     this.add.rectangle(px - 6, py - 6, pw + 12, ph + 12, 0xffffff).setOrigin(0);
     this.add.image(px, py, 'id-photo').setOrigin(0).setScale(S);
     this.add.text(px, py + ph + 10, `PHOTO QUALITY: ${Math.round(quality * 100)}%`, TEXT.body);
+    this.add.text(px, py + ph + 30, `SHOWS: ${VIEW_LABEL[this.view].toUpperCase()}`, { ...TEXT.body, fontSize: '10px' });
   }
 
-  /** Small whole-whale thumbnail for a family card. */
+  /** Small thumbnail for a family card: the whole whale, or an eye-patch close-up for eye photos. */
   private thumb(w: WhaleProfile) {
+    if (this.view === 'eye') return idViewTexture(this, w.id, 'eye', w.species, w.features, 34, 28);
     const key = `id-thumb-${w.id}`;
     const scale = 0.3, body = 0.4;
     if (!this.textures.exists(key)) {
@@ -184,25 +195,23 @@ export class IdentifyScene extends Phaser.Scene {
   private whaleStep() {
     const whale = this.whale;
     const orca = isOrca(whale);
-    this.s(this.add.text(GAME_WIDTH / 2, 28, orca ? `STEP 2: WHICH OF THE ${whale.catalog.group}?` : 'WHO IS IT? CHECK THE ID GUIDE', TEXT.h2).setOrigin(0.5));
+    const title = orca ? `STEP 2: WHICH OF THE ${whale.catalog.group}?` : this.view === 'fluke' ? 'WHO IS IT? MATCH THE FLUKE' : 'WHO IS IT? CHECK THE ID GUIDE';
+    this.s(this.add.text(GAME_WIDTH / 2, 28, title, TEXT.h2).setOrigin(0.5));
 
-    // The whale's own relatives first, then the roster (same species first) if the family is small.
+    // The whale's own relatives first, then other whales of its species if the family is small.
     const family = orca
       ? Phaser.Utils.Array.Shuffle(groupMembers(whale.catalog.group).filter((c) => c !== whale.catalog)).map((c) => getWhale(c.id))
       : [];
-    const sameSpecies = Phaser.Utils.Array.Shuffle(WHALES.filter((w) => w.species === whale.species && w.catalog !== whale.catalog && !family.includes(w)));
-    const others = Phaser.Utils.Array.Shuffle(WHALES.filter((w) => w.species !== whale.species));
-    const decoys = [...family, ...sameSpecies, ...others].slice(0, 2);
+    const sameSpecies = Phaser.Utils.Array.Shuffle(identifiable(whale.species).filter((w) => w.catalog !== whale.catalog && !family.includes(w)));
+    const decoys = [...family, ...sameSpecies].slice(0, 2);
     const cards = Phaser.Utils.Array.Shuffle([whale, ...decoys]);
 
     let answered = false;
     cards.forEach((c, i) => {
       const cx = 470 + i * 160, cy = 70;
       const bg = this.s(this.add.rectangle(cx, cy, 145, 200, 0xffffff).setOrigin(0).setStrokeStyle(3, PALETTE.uiAccent));
-      const key = `id-card-${c.id}`;
-      if (!this.textures.exists(key)) {
-        canvasTexture(this, key, 72, 70, (ctx) => paintWhale(ctx, c.species, c.features, 36, 60, 0.6, 0.6));
-      }
+      // Every card shows the same feature as the photo, like flipping to that page of the guide.
+      const key = idViewTexture(this, c.id, viewFor(c, this.view), c.species, c.features, 72, 70);
       this.s(this.add.image(cx, cy, key).setOrigin(0).setScale(CLOSEUP_PX));
       this.s(this.add.rectangle(cx + 4, cy + 140, 137, 2, PALETTE.uiAccent).setOrigin(0));
       this.s(this.add.text(cx + 72, cy + 160, c.id + (c.nickname ? `\n"${c.nickname}"` : ''), { ...TEXT.dark, fontSize: '11px', align: 'center' }).setOrigin(0.5));
@@ -228,7 +237,7 @@ export class IdentifyScene extends Phaser.Scene {
     const both = correct && this.familyCorrect !== false;
     const msg = correct
       ? `${both ? 'YES!' : 'Got there!'} That's ${actual.id}${actual.nickname ? ` "${actual.nickname}"` : ''}, a ${SPECIES_LABEL[actual.species]} (${actual.group}).\n\n${actual.fact}${familyLine(actual)}`
-      : `NOT QUITE: that was ${actual.id}. Look closely at the nicks and the saddle patch!`;
+      : `NOT QUITE: that was ${actual.id}. ${HINT[this.view]}`;
     this.s(this.add.rectangle(470, 290, width - 490, 200, PALETTE.uiPanel).setOrigin(0).setStrokeStyle(2, 0xffffff));
     this.s(this.add.text(485, 300, msg, { ...TEXT.body, fontSize: '11px', wordWrap: { width: width - 520 } }));
     this.s(makeButton(this, width - 170, 505, 'Back to work', () => {

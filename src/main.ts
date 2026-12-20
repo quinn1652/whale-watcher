@@ -24,6 +24,10 @@ const game = new Phaser.Game({
   // Nearest-neighbor scaling: keeps pixel art crisp at 3x zoom.
   pixelArt: true,
   roundPixels: true,
+  // Phaser 4 compiles a WebGL shader the first time each kind of object draws. Done on the
+  // main thread that froze the first seconds of a trip (~0.5 s of hitches on a real GPU);
+  // in parallel, a new object just skips drawing for a frame or two until its shader is ready.
+  render: { skipUnreadyShaders: true },
   // fixedStep: false → physics steps every rendered frame, so movement stays smooth
   // on 120Hz displays (a fixed 60Hz step made Sam move every other frame).
   physics: { default: 'arcade', arcade: { debug: false, fixedStep: false } },

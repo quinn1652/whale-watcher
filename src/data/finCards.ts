@@ -1,0 +1,127 @@
+// Real fin and saddle measurements for individual orcas (left side), one entry per whale.
+//
+// Measured from the Orca Conservancy matriline illustrations (Southern Residents and Bigg's,
+// 2025–26) by a script that only records numbers: the illustrations themselves are copyrighted
+// and never copied into this repo. The game draws its own pixel art from these numbers.
+// Like the catalog, every entry is unverified until checked against a current ID guide.
+//
+// All lengths are in units of the fin's base width (Bw):
+//   ratio  fin height / base width
+//   lean   how far the tip sits behind the middle of the base (falcate fins lean more)
+//   nicks  trailing-edge nicks, as heights from the base (0) to the tip (1); ragged edges the
+//          script can't pick out were added by eye (K37)
+//   edge   how far behind the fin's trailing base the illustration reaches (the saddle may go on)
+//   saddle gray saddle patch, one column every 0.1 Bw starting 0.6 Bw ahead of the trailing
+//          base: depth ranges below the top of the back in hundredths of Bw ("top:bottom", two
+//          ranges when a black finger splits it), "_" = no gray in that column
+//   faint  the saddle is barely visible (young calves); scars = scratch marks in the saddle (0-4)
+
+export type FinCard = { ratio: number; lean: number; nicks: number[]; edge: number; saddle: string; faint?: boolean; scars?: number };
+
+export const SADDLE_X0 = -0.6;
+export const SADDLE_STEP = 0.1;
+
+export const FIN_CARDS: Record<string, FinCard> = {
+  J16: { ratio: 1.05, lean: 0.24, nicks: [], edge: 0.43, saddle: '_ _ 13:30 7:38 9:44 5:58 4:50 0:33 0:6 0:5 _' },
+  J19: { ratio: 1.01, lean: 0.31, nicks: [], edge: 0.44, saddle: '_ 17:39 11:53 6:62 12:56 10:46 6:33 3:15 1:8 -1:6 _' },
+  J22: { ratio: 0.96, lean: 0.31, nicks: [], edge: 0.51, saddle: '_ _ 18:36 11:51 4:69 7:63 7:52 2:38 1:25 1:16 0:10 0:9' },
+  J26: { ratio: 1.51, lean: 0.16, nicks: [], edge: 0.49, saddle: '_ _ 11:31 21:40 28:50 11:40 3:30 0:9 0:6 _ _' },
+  J27: { ratio: 1.60, lean: 0.01, nicks: [], edge: 0.54, saddle: '_ 12:31 6:41 2:59 0:5,9:56 7:51 7:43 2:25 0:9 0:4 _ _' },
+  J31: { ratio: 1.13, lean: 0.28, nicks: [], edge: 0.46, saddle: '_ _ 15:25 12:35 9:54 6:49 3:44 1:25 1:6 _ _' },
+  J35: { ratio: 0.98, lean: 0.25, nicks: [], edge: 0.45, saddle: '_ _ 24:31 14:42 8:50 7:61 6:66 2:51 0:35 1:23 0:12' },
+  J36: { ratio: 1.04, lean: 0.31, nicks: [], edge: 0.48, saddle: '_ _ 13:40 9:49 6:50 5:50 5:47 2:34 0:25 0:16 0:11' },
+  J37: { ratio: 1.17, lean: 0.24, nicks: [], edge: 0.67, saddle: '_ 22:42 14:53 9:62 11:68,75:80 9:77 8:68 4:55 -1:40 0:27 1:16 0:12 0:9' },
+  J38: { ratio: 1.38, lean: 0.19, nicks: [], edge: 0.48, saddle: '_ _ 7:31 1:43 4:50 2:42 2:17 1:7 _ _ _' },
+  J39: { ratio: 1.36, lean: 0.12, nicks: [], edge: 0.54, saddle: '_ 15:47 8:60 4:58 3:49 3:38 2:24 2:13 1:9 0:6 _ _' },
+  J40: { ratio: 0.99, lean: 0.29, nicks: [], edge: 0.54, saddle: '_ _ 19:29 11:39 6:47 5:73 8:64 3:45 0:33 0:18 0:10 -1:7' },
+  J41: { ratio: 0.99, lean: 0.37, nicks: [], edge: 0.40, saddle: '_ _ 14:34 9:46 6:57 6:57 6:46 4:33 1:21 1:14 0:9' },
+  J42: { ratio: 0.95, lean: 0.21, nicks: [], edge: 0.43, saddle: '_ _ 12:39 34:51 45:61 13:59 3:48 0:17 0:7 1:5 _' },
+  J44: { ratio: 1.04, lean: 0.23, nicks: [], edge: 0.36, saddle: '_ _ _ 9:21 3:28 3:32 2:39 0:42 0:25 1:7' },
+  J45: { ratio: 1.23, lean: 0.22, nicks: [], edge: 0.35, saddle: '_ _ 10:31 4:40 2:49 2:54 2:43 0:29 0:19 1:12' },
+  J46: { ratio: 1.07, lean: 0.32, nicks: [], edge: 0.60, saddle: '_ 19:32 12:43 8:52 5:62 8:54 7:44 3:33 1:23 0:13 0:9 0:5' },
+  J47: { ratio: 1.08, lean: 0.26, nicks: [0.44], edge: 0.31, saddle: '_ _ 7:18 0:27 -1:35 -2:42 0:29 0:9 _ _' },
+  J49: { ratio: 0.97, lean: 0.37, nicks: [], edge: 0.45, saddle: '_ 13:33 7:44 6:61 5:57 4:46 4:32 1:11 0:7 _ _' },
+  J51: { ratio: 0.95, lean: 0.42, nicks: [], edge: 0.44, saddle: '_ _ 10:30 5:50 1:50 5:47 5:36 0:15 -1:8 1:5 _' },
+  J53: { ratio: 1.00, lean: 0.39, nicks: [], edge: 0.50, saddle: '_ _ 15:40 10:46 6:55 5:68 5:47 0:16 1:9 _ _' },
+  J56: { ratio: 1.00, lean: 0.26, nicks: [], edge: 0.67, saddle: '_ _ _ 11:28 5:36 5:44 5:61 2:53 0:36 0:8 0:5 _ _' },
+  J57: { ratio: 0.87, lean: 0.37, nicks: [], edge: 0.48, scars: 1, saddle: '_ _ 9:23 6:29 5:38 3:48 3:40 1:11 2:8 2:7 _' },
+  J58: { ratio: 0.83, lean: 0.34, nicks: [], edge: 0.44, saddle: '_ 14:19 6:31 1:41 3:50 2:36 2:15 0:7 _ _ _' },
+  J59: { ratio: 0.86, lean: 0.40, nicks: [], edge: 0.75, faint: true, saddle: '_ _ 8:31 6:41 2:48 4:67 5:57 0:12,25:35 1:9 0:5 _ _ _ _' },
+  J62: { ratio: 0.83, lean: 0.30, nicks: [], edge: 0.62, faint: true, saddle: '_ _ _ _ _ _ _ _ _ _ _ _ _' },
+  J63: { ratio: 0.79, lean: 0.27, nicks: [], edge: 0.62, faint: true, saddle: '_ _ _ _ _ _ _ _ _ _ _ _ _' },
+  K12: { ratio: 0.94, lean: 0.23, nicks: [], edge: 0.40, scars: 1, saddle: '_ _ _ _ 50:56 4:48 8:37 5:18 4:9 _' },
+  K14: { ratio: 1.01, lean: 0.23, nicks: [], edge: 0.55, saddle: '_ _ 17:34 6:43 7:55,64:71 5:67 5:50 3:35 1:22 0:13 0:8 0:6' },
+  K16: { ratio: 0.99, lean: 0.22, nicks: [], edge: 0.45, saddle: '_ 10:35 2:46 5:58 1:53 1:46 1:35 0:20 1:11 1:5 _' },
+  K20: { ratio: 1.16, lean: 0.30, nicks: [], edge: 0.41, saddle: '_ _ 7:31 2:6,26:48 25:45 4:39 2:31 0:12 1:9 1:6 _' },
+  K22: { ratio: 0.90, lean: 0.20, nicks: [], edge: 0.46, scars: 1, saddle: '_ _ _ 13:20,28:39 39:49 14:28,47:57 12:39,51:69 6:53 2:34 4:19 3:12' },
+  K27: { ratio: 1.00, lean: 0.34, nicks: [], edge: 0.54, saddle: '_ 26:35 16:43 9:49 5:61,72:80 5:74 4:63 0:50 1:30 0:17 1:12 0:10' },
+  K33: { ratio: 1.50, lean: 0.13, nicks: [], edge: 0.39, saddle: '_ _ 11:32 9:36 7:42 4:46 2:35 0:12 1:7 _' },
+  K35: { ratio: 1.46, lean: 0.04, nicks: [], edge: 0.36, saddle: '_ _ 6:27 2:37 1:48 0:41 1:34 1:21 0:11 0:7' },
+  K36: { ratio: 1.10, lean: 0.26, nicks: [], edge: 0.67, saddle: '_ _ 25:34 13:47 7:53 10:58,70:75 8:74 4:65 0:51 0:36 0:23 0:13 0:7' },
+  K37: { ratio: 1.35, lean: 0.11, nicks: [0.72,0.80,0.88], edge: 0.37, saddle: '_ 10:30 14:19,26:41 5:53 0:46 -1:35 0:24 0:13 0:8 0:6' },
+  K38: { ratio: 1.12, lean: 0.43, nicks: [], edge: 0.37, saddle: '_ 13:41 8:58 4:53 3:43 3:32 0:19 0:11 0:7 0:4' },
+  K42: { ratio: 1.36, lean: 0.18, nicks: [], edge: 0.42, saddle: '_ _ 13:30 6:40 1:48 2:54 3:47 1:34 -1:22 0:13 0:7' },
+  K43: { ratio: 1.10, lean: 0.27, nicks: [], edge: 0.52, saddle: '_ _ 19:38 11:22,29:48 4:9,15:56 8:77 6:69 2:52 1:36 2:23 1:12 0:8' },
+  K45: { ratio: 1.11, lean: 0.41, nicks: [], edge: 0.80, faint: true, saddle: '_ _ 14:36 12:44 8:56,62:69 7:66 7:59 2:43 0:26 0:14 0:7 0:5 _ _' },
+  L22: { ratio: 1.05, lean: 0.29, nicks: [], edge: 0.32, saddle: '_ 13:46 8:58 7:52 4:37 2:22 3:13 2:8 _ _' },
+  L54: { ratio: 1.14, lean: 0.22, nicks: [], edge: 0.51, saddle: '_ 22:43 16:22,37:54 48:79 16:74 11:62 8:52 5:35 0:18 0:11 0:7 0:6' },
+  L55: { ratio: 1.07, lean: 0.23, nicks: [], edge: 0.44, scars: 1, saddle: '_ _ 15:36 10:46 18:56 14:69 10:58 4:42 0:25 0:12 0:7' },
+  L72: { ratio: 0.95, lean: 0.26, nicks: [], edge: 0.46, saddle: '_ _ 16:30 11:40 14:50 25:67 7:11,21:60 4:45 1:28 0:7 _' },
+  L77: { ratio: 0.97, lean: 0.32, nicks: [], edge: 0.45, saddle: '_ _ 20:38 13:49 7:58 29:82 30:73 19:56 1:27 1:9 1:6' },
+  L82: { ratio: 1.10, lean: 0.30, nicks: [], edge: 0.50, saddle: '_ 13:26 9:36 6:47 3:61 5:51 6:37 2:21 0:11 0:6 _' },
+  L83: { ratio: 1.02, lean: 0.26, nicks: [], edge: 0.32, saddle: '_ 11:40 36:59 16:22,35:55 10:43 6:33 2:24 0:15 0:10 1:9' },
+  L86: { ratio: 0.97, lean: 0.22, nicks: [], edge: 0.28, saddle: '_ _ 10:28 4:36 2:43 2:62 2:52 0:32 0:11' },
+  L87: { ratio: 1.25, lean: 0.09, nicks: [], edge: 0.31, saddle: '_ 15:20 7:30 1:6,11:38 7:44 2:37 2:15 0:8 0:5 _' },
+  L91: { ratio: 1.00, lean: 0.23, nicks: [], edge: 0.38, saddle: '_ _ 16:25 8:38 5:49 5:68 3:59 0:39 1:25 0:13' },
+  L94: { ratio: 0.96, lean: 0.29, nicks: [], edge: 0.40, saddle: '_ _ 11:30 6:39 24:48,55:60 30:53 20:40 2:18 _ _ _' },
+  L103: { ratio: 1.06, lean: 0.28, nicks: [], edge: 0.36, saddle: '_ _ 14:44 6:55 4:77 4:68 3:49 0:31 0:22 -1:14' },
+  L105: { ratio: 1.34, lean: 0.17, nicks: [], edge: 0.36, saddle: '_ _ 10:28 6:36 28:49 28:42 9:35 2:24 0:13 0:8' },
+  L106: { ratio: 1.32, lean: 0.17, nicks: [], edge: 0.42, saddle: '_ _ 8:29 3:38 -1:53 1:41 1:27 0:14 0:8 0:5 _' },
+  L108: { ratio: 1.27, lean: 0.13, nicks: [], edge: 0.31, saddle: '_ 15:44 10:58 6:50 5:37 3:26 2:18 0:12 0:8 1:6' },
+  L109: { ratio: 1.22, lean: 0.25, nicks: [], edge: 0.33, saddle: '_ _ 13:31 7:39 4:49 4:51 3:38 1:22 0:9 0:4' },
+  L110: { ratio: 1.39, lean: 0.12, nicks: [], edge: 0.40, saddle: '_ _ 7:31 3:37 3:45 5:58 4:42 0:12 0:8 0:6 _' },
+  L113: { ratio: 1.14, lean: 0.26, nicks: [], edge: 0.45, scars: 1, saddle: '_ _ _ 15:33 15:41 11:50 9:61 4:67 2:54 2:28 2:15' },
+  L115: { ratio: 1.16, lean: 0.20, nicks: [], edge: 0.35, saddle: '_ _ _ 9:21 2:29 3:37 4:56 2:30 0:15 0:8' },
+  L116: { ratio: 1.30, lean: 0.20, nicks: [], edge: 0.58, saddle: '_ 16:25 10:36 4:42 3:51 3:68 3:60 0:29 0:7 1:5 _ _' },
+  L117: { ratio: 1.18, lean: 0.31, nicks: [], edge: 0.50, saddle: '_ 17:33 21:30,35:43 13:51 8:60 5:53 4:43 1:20 0:12 1:9 0:6' },
+  L118: { ratio: 1.05, lean: 0.31, nicks: [], edge: 0.48, saddle: '_ _ 13:27 8:35 7:44 6:53,58:67 4:62 1:46 0:32 0:19 0:11' },
+  L119: { ratio: 1.05, lean: 0.25, nicks: [], edge: 0.44, saddle: '_ 23:36 14:43 8:49 7:56,64:72 7:63 5:48 1:28 0:13 1:8 0:5' },
+  L121: { ratio: 1.01, lean: 0.42, nicks: [], edge: 0.46, saddle: '_ _ 14:32 9:45 7:57 8:68 7:61 2:44 1:13 0:8 0:5' },
+  L122: { ratio: 1.09, lean: 0.33, nicks: [], edge: 0.40, saddle: '_ _ _ 12:32 17:42 12:62 9:62 2:45 1:18 0:10' },
+  L123: { ratio: 1.03, lean: 0.32, nicks: [], edge: 0.65, saddle: '_ 18:35 12:46 16:62 12:69 10:62 8:49 3:31 0:18 0:12 0:6 _ _' },
+  L124: { ratio: 0.84, lean: 0.39, nicks: [], edge: 0.69, scars: 1, saddle: '_ _ 18:37 12:44 11:58 33:67 47:55 _ 10:28 6:24 5:14 _ _' },
+  L125: { ratio: 0.95, lean: 0.30, nicks: [], edge: 0.78, saddle: '_ _ _ 16:36 13:44 10:53 9:64 5:75 2:56 2:36 2:14 2:11 2:8 2:6' },
+  L126: { ratio: 0.93, lean: 0.36, nicks: [], edge: 0.44, faint: true, saddle: '13:34 25:43 17:44 6:32 2:15 0:10 1:9 0:6 _ _ _' },
+  L127: { ratio: 0.89, lean: 0.39, nicks: [], edge: 0.60, faint: true, saddle: '_ 17:28 10:37 20:44 32:55 42:59 5:52 1:40 1:16 0:9 1:7 0:4' },
+  T18: { ratio: 0.87, lean: 0.31, nicks: [], edge: 0.29, scars: 1, saddle: '21:44 16:77 12:76 10:72 6:66 6:58 7:46 6:36 3:30' },
+  T19: { ratio: 0.97, lean: 0.28, nicks: [], edge: 0.32, saddle: '_ 20:32 13:48 8:65 5:70 6:70 8:69 5:51 4:35 3:20' },
+  T19B: { ratio: 1.13, lean: 0.36, nicks: [0.68], edge: 0.27, scars: 3, saddle: '_ _ 16:33 9:57 3:58 1:58 3:54 1:17,25:38 1:18' },
+  T19C: { ratio: 1.26, lean: 0.17, nicks: [], edge: 0.38, scars: 4, saddle: '_ 11:35 6:50 2:47 1:39 3:29 3:21 3:14 2:9 0:5' },
+  T36: { ratio: 0.97, lean: 0.33, nicks: [], edge: 0.34, saddle: '_ _ 11:35 8:43 4:51 3:65 3:59 0:49 0:8 0:4' },
+  T36B: { ratio: 0.87, lean: 0.40, nicks: [0.15], edge: 0.38, scars: 2, saddle: '_ _ 6:30 3:43 2:57 1:61 1:55 1:32 0:20 0:13' },
+  T36B1: { ratio: 1.01, lean: 0.36, nicks: [0.46], edge: 0.36, scars: 2, saddle: '_ 14:36 11:47 7:61 3:51 4:44 5:14,20:27 2:18 1:12 0:8' },
+  T36B2: { ratio: 0.76, lean: 0.38, nicks: [], edge: 0.21, saddle: '_ 6:26 2:47 0:44 -1:36 0:25 -1:17 0:7 _' },
+  T46D: { ratio: 1.25, lean: 0.34, nicks: [0.55,0.76,0.84], edge: 0.33, scars: 1, saddle: '17:41 11:45 8:44 6:33 3:20 2:14 2:11 1:5 _ _' },
+  T46E: { ratio: 1.46, lean: 0.41, nicks: [0.41], edge: 0.42, scars: 2, saddle: '13:27 4:35 3:33 1:32 -1:18 -1:9 0:7 _ _ _ _' },
+  T46F: { ratio: 0.94, lean: 0.41, nicks: [], edge: 0.26, saddle: '_ 11:33 8:52 4:51 1:45 2:37 2:20 0:12 _' },
+  T65A: { ratio: 0.89, lean: 0.41, nicks: [], edge: 0.27, saddle: '14:84 12:82 11:75 8:59 7:51 5:36 3:21 1:12 1:7' },
+  T65A2: { ratio: 1.23, lean: 0.42, nicks: [], edge: 0.43, scars: 1, saddle: '9:41 7:51 11:68 6:65 4:59 4:22 2:14 2:10 0:6 _ _' },
+  T65A3: { ratio: 1.28, lean: 0.43, nicks: [], edge: 0.44, scars: 1, saddle: '11:49 7:54,68:73 5:71 5:68 4:61 3:45 4:18 2:12 1:7 _ _' },
+  T65A4: { ratio: 0.86, lean: 0.36, nicks: [], edge: 0.22, scars: 1, saddle: '7:59 6:57 4:53 4:45 4:35 5:22 6:13 _ _' },
+  T65A5: { ratio: 0.84, lean: 0.37, nicks: [], edge: 0.22, scars: 1, saddle: '_ 10:31 6:44 2:50 2:40 2:28 1:17 0:10 0:6' },
+  T65A6: { ratio: 0.72, lean: 0.34, nicks: [], edge: 0.13, saddle: '12:27 4:38 1:56 0:50 -1:36 0:22 2:12 _' },
+  T99: { ratio: 0.84, lean: 0.34, nicks: [], edge: 0.39, scars: 1, saddle: '18:66,77:81 15:78 13:75 8:69 7:61 6:50 5:31 3:22 0:15 0:10' },
+  T99B: { ratio: 0.83, lean: 0.41, nicks: [0.74], edge: 0.33, scars: 1, saddle: '_ 11:32 5:40 1:58 1:55 1:46 2:37 2:25 2:15 2:10' },
+  T99C: { ratio: 0.97, lean: 0.42, nicks: [], edge: 0.47, saddle: '_ 11:35 7:43 7:52 3:71 2:67 4:52 0:23 0:12 0:8 0:6' },
+  T99D: { ratio: 0.88, lean: 0.41, nicks: [], edge: 0.40, scars: 2, saddle: '_ 11:27 7:36 4:48 2:60 3:48 4:14 1:12 1:8 0:5 _' },
+  T99E: { ratio: 0.78, lean: 0.41, nicks: [], edge: 0.41, faint: true, saddle: '_ _ 3:32 2:45 3:51 3:39 3:18 2:10 0:6 _ _' },
+  T122: { ratio: 0.98, lean: 0.40, nicks: [], edge: 0.37, scars: 2, saddle: '9:51 7:65 7:60 5:53 3:46 3:35 3:21 3:13 0:7 0:5' },
+  T123: { ratio: 1.03, lean: 0.39, nicks: [], edge: 0.51, scars: 2, saddle: '19:41 12:52 8:66 6:65 4:63 3:51 3:35 1:22 1:14 1:10 1:7 0:5' },
+  T123A: { ratio: 1.32, lean: 0.32, nicks: [], edge: 0.45, scars: 1, saddle: '9:53 4:52 2:43 0:33 -2:23 -2:17 1:13 1:8 0:5 _ _' },
+  T123C: { ratio: 0.91, lean: 0.39, nicks: [], edge: 0.40, scars: 1, saddle: '5:68 3:65 3:60 3:48 1:31 0:18 2:14 2:9 0:6 1:5' },
+  T123D: { ratio: 0.70, lean: 0.31, nicks: [], edge: 0.28, faint: true, saddle: '_ 19:29 9:43 6:49 5:50 4:51 4:25 1:16 0:10' },
+  T137: { ratio: 0.97, lean: 0.32, nicks: [0.43], edge: 0.39, scars: 2, saddle: '_ _ 18:46 13:58 8:70 6:65 5:44 4:26 2:19 0:12' },
+  T137A: { ratio: 1.31, lean: 0.39, nicks: [0.20,0.51], edge: 0.48, scars: 2, saddle: '_ 15:43 10:53 5:61 3:39 4:26 4:18 2:11 0:6 _ _' },
+  T137B: { ratio: 1.05, lean: 0.29, nicks: [], edge: 0.38, scars: 1, saddle: '_ _ 15:40 11:51 9:56 7:57 7:58 3:53 0:19 0:12' },
+  T137D: { ratio: 0.87, lean: 0.45, nicks: [0.66], edge: 0.43, scars: 1, saddle: '_ _ _ 10:32 5:43 3:54 3:70 0:64 1:41 1:10 1:8' },
+};

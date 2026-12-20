@@ -38,9 +38,10 @@ export const HUMPBACKS = [
         notes: [
           'An icon of the "humpback comeback": she may be why so many humpbacks rediscovered the Salish Sea feeding grounds.',
           'BCY0160 Heather was once reported as her daughter, but the timeline and breeding ground (Mexico) don\'t fit.',
+          'The guide also lists unnamed calves from 2022 (male) and 2025. Its layout suggests both are Big Mama\'s, but it never says so outright (to confirm).',
         ],
       },
-      BCY1014: { fact: 'In 2019 Big Mama\'s daughter Poptart swam side by side with a gray whale for over two hours.', notes: ['Had calves in 2022 (male) and 2025.'] },
+      BCY1014: { fact: 'In 2019 Big Mama\'s daughter Poptart swam side by side with a gray whale for over two hours.' },
       'CRC-15970': { notes: ['Daughter of Divot, almost certainly Big Mama\'s daughter, which makes Zephyr Big Mama\'s first grandcalf.', 'Had calves in 2019 and 2021.'] },
       BCY0864: { notes: ['Seen entangled in 2011; presumed dead.'] },
       'CRC-22920': { notes: ['Seen in Elliott Bay in June 2026.'] },

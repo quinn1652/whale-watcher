@@ -56,7 +56,9 @@ Most of the "true to life" stuff lives in `src/data/`:
 
 | File | What's in it |
 |---|---|
-| `whales.ts` | The photo-ID roster: which whales you can photograph, and each one's fin shape, nicks and saddle patch |
+| `whales.ts` | Photo-ID: every living orca and humpback can be photographed. Hand-tune a famous whale's fin, saddle patch or eye patch in `ROSTER`; everyone else's marks come from real measurements, the catalog's ID traits, or are generated |
+| `finCards.ts` | Real fin and saddle measurements (numbers only) for ~100 Residents and Bigg's |
+| `eyePatches.ts` | Real left-side eye patches of the Southern Residents (numbers only) |
 | `catalog/` | Every whale from the regional ID guides: names, family tree, ID traits, behaviors (lone travelers, breachers...) and stories. Edit `biggs.ts`, `srkw.ts`, `humpbacks.ts` or `grays.ts` |
 | `locations.ts` | Real places on the route, which species show up there, and other wildlife |
 | `geo.ts` | The captain's route and the minimap islands |
