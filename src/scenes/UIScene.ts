@@ -47,7 +47,6 @@ export class UIScene extends Phaser.Scene {
     // Phaser reuses this scene object between trips, so reset its state here. The last trip
     // ended with the UI stopped mid-dialog, before its "not busy" timer could fire.
     this.busy = false;
-    this.toastCount = 0;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.ready = false;
       this.busy = false;
@@ -210,13 +209,11 @@ export class UIScene extends Phaser.Scene {
     this.binoHelp.setVisible(on);
   }
 
-  private toastCount = 0;
 
   /** Toasts stack downward so simultaneous events don't overlap. */
   toast(message: string) {
-    const slot = this.toastCount++;
-    toast(this, message, 70 + (slot % 4) * 26);
-    this.time.delayedCall(2200, () => this.toastCount--);
+    // Below the HUD, and below the mini-game banner when it's up. Stacking is handled by toast().
+    toast(this, message, this.banner.visible ? 84 : 66);
   }
 
   /**

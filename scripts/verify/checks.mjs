@@ -312,6 +312,40 @@ export async function photo(browser, base) {
   check(['gull', 'seal', 'porpoise', 'puffin'].every((k) => kinds.includes(k)), `wildlife renders (${kinds.join(', ')})`);
   await shot(page, 'photo-lunge-wildlife');
   await page.close();
+
+  // Only 5 shots, and a bald eagle is worth extra. Stacked messages never overlap.
+  page = await openPage(browser, base, '?scene=Photo&whaleId=J26');
+  await sleep(300);
+  const e = JSON.parse(await page.evaluate(scene(`
+    const shots = s.shotsLeft;
+    s.whales.forEach((w) => { w.mode = 'under'; w.img.setVisible(false); });
+    s.critters.filter((c) => c.kind === 'eagle').forEach((c) => s.removeCritter(c));
+    s.flyBy('gull', 'gull');
+    s.flyBy('eagle', 'bald eagle');
+    const eagle = s.critters.find((c) => c.kind === 'eagle');
+    const gull = s.critters.filter((c) => c.kind === 'gull').at(-1);
+    const dur = (c) => s.tweens.getTweensOf(c.img)[0].duration;
+    const eagleMs = dur(eagle), gullMs = dur(gull);
+    s.tweens.killTweensOf(eagle.img);
+    eagle.img.setPosition(480, 120);
+    s.viewfinder.setPosition(480, 120);
+    const before = window.__state.score;
+    s.snap();
+    return JSON.stringify({ shots, gained: window.__state.score - before, eagleMs, gullMs });`)));
+  check(e.shots === 5, `the camera has 5 shots (${e.shots})`);
+  // Gull speeds are random (55–95 px/s), so the eagle crosses in at most ~1/3 of the slowest gull's time.
+  check(e.eagleMs <= (960 + 60) / (55 * 3) * 1000 + 1, `the eagle flies 3x as fast as the gulls (${Math.round(e.eagleMs)} ms vs a gull's ${Math.round(e.gullMs)} ms across)`);
+  check(e.gained === 50, `a bald eagle photo is worth extra points (+${e.gained})`);
+  await sleep(200);
+  await page.evaluate(scene(`s.snap(); s.snap();`));
+  await sleep(150);
+  const boxes = JSON.parse(await page.evaluate(scene(`
+    const texts = s.children.list.filter((o) => o.type === 'Text' && o.depth === 10000 && o.active);
+    return JSON.stringify(texts.map((t) => { const b = t.getBounds(); return { y: b.y, b: b.y + b.height, x: b.x, r: b.x + b.width }; }));`)));
+  const overlaps = boxes.filter((a, i) => boxes.some((o, j) => j > i && a.y < o.b && o.y < a.b && a.x < o.r && o.x < a.r)).length;
+  check(boxes.length >= 3 && overlaps === 0, `several messages at once stack without overlapping (${boxes.length} messages, ${overlaps} overlaps)`);
+  await shot(page, 'photo-eagle');
+  await page.close();
 }
 
 /** Guests wander the deck on real paths, and a seasick stroll ends in a puddle to mop. */
@@ -537,10 +571,16 @@ export async function minigames(browser, base) {
   check(await boat(`return !b.ui.busy && !b.miniGame;`), 'a third dive offers nothing: two mini-games per trip');
 
   for (const kind of ['blankets', 'binoculars']) {
+    // Start from out on the deck: the game should bring Sam into the cabin.
+    await boat(`b.sam.setPosition(34 * ${TILE} + 16, 11 * ${TILE} + 28);`);
+    await sleep(100);
     await boat(`b.startMiniGame('${kind}');`);
     await sleep(200);
-    let st = JSON.parse(await boat(`return JSON.stringify({ kind: b.miniGame.kind, asks: b.guests.filter((g) => g.wants).length, src: b.miniGame.def.source });`));
+    let st = JSON.parse(await boat(`return JSON.stringify({ kind: b.miniGame.kind, asks: b.guests.filter((g) => g.wants).length, src: b.miniGame.def.source,
+      sam: { x: Math.floor(b.sam.x / ${TILE}), y: Math.floor((b.sam.y - 1) / ${TILE}) }, start: b.miniGame.def.samStart });`));
     check(st.kind === kind && st.asks >= 3, `${kind}: starts with 3 guests asking (${st.asks})`);
+    check(st.sam.x === st.start.x && st.sam.y === st.start.y, `${kind}: Sam is moved into the cabin, next to the ${kind === 'blankets' ? 'basket' : 'crate'} (tile ${st.sam.x},${st.sam.y})`);
+    await shot(page, `minigame-${kind}-start`);
     const t0 = await page.evaluate(`window.__state.minutes`);
 
     // Requests wait for Sam: after 7 s nobody has given up.
@@ -567,7 +607,7 @@ export async function minigames(browser, base) {
     await page.keyboard.up('ArrowRight');
     check(Math.abs(vx - 75 * 2 * 1.6) < 1, `${kind}: Sam runs 60% faster (${vx} px/s)`);
 
-    // Grab 3 at the source, deliver 3.
+    // Grab 3 at the source (the limit), deliver 3.
     // The pickup spot: the basket's own tile, or just above the counter for the binoculars.
     await boat(`b.sam.setPosition(${st.src.x} * ${TILE} + 16, ${st.src.y} * ${TILE} + 28);`);
     await sleep(150);
@@ -585,6 +625,22 @@ export async function minigames(browser, base) {
     st = JSON.parse(await boat(`return JSON.stringify({ delivered: b.miniGame.delivered, carrying: b.miniGame.carrying, gear: b.guests.filter((g) => g.gear['${kind}']).length, banner: b.ui.banner.text });`));
     check(st.delivered === 3 && st.carrying === 0 && st.gear === 3, `${kind}: each delivery hands one off and the guest keeps it (${st.delivered} delivered, ${st.gear} wearing)`);
     check(/ 3 +0:\d\d$/.test(st.banner), `${kind}: the banner shows the count and countdown ("${st.banner}")`);
+    // A guest who has one asks again: their current one disappears, and another delivery scores again.
+    const again = JSON.parse(await boat(`
+      const g = b.guests.find((g) => g.gear['${kind}']);
+      b.guests.forEach((o) => b.clearWants(o, false));
+      const modes = b.guests.map((o) => o.mode);
+      b.guests.forEach((o) => { if (o !== g) o.mode = 'walking'; });
+      b.guestWants();
+      b.guests.forEach((o, i) => { o.mode = modes[i]; });
+      return JSON.stringify({ i: b.guests.indexOf(g), asks: !!g.wants, hasOld: !!g.gear['${kind}'] });`));
+    check(again.asks && !again.hasOld, `${kind}: a guest can ask again, and their current one disappears (${JSON.stringify(again)})`);
+    const st2 = JSON.parse(await boat(`
+      const g = b.guests[${again.i}];
+      const before = window.__state.score;
+      b.miniGame.carrying = 1; b.giveItem(g);
+      return JSON.stringify({ gained: window.__state.score - before, delivered: b.miniGame.delivered, wearing: !!g.gear['${kind}'] });`));
+    check(st2.gained === 1 && st2.delivered === 4 && st2.wearing, `${kind}: giving them another one scores again (${JSON.stringify(st2)})`);
     await boat(`b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28); b.cameras.main.setZoom(1);`);
     await sleep(500);
     await shot(page, `minigame-${kind}-delivered`);
@@ -614,7 +670,7 @@ export async function sightings(browser, base) {
     const firsts = [];
     for (let trip = 0; trip < 40; trip++) {
       gs.reset();
-      b.hadSighting = false; b.whalesOut = null; b.encounter = null;
+      b.quietSince = 0; b.whalesOut = null; b.encounter = null;
       let n = 0, busyUntil = -1, first = null;
       while (gs.minutes < gs.tripLengthMinutes) {
         if (gs.minutes < busyUntil) { gs.minutes++; continue; } // watching whales (~30 min encounter)
@@ -622,7 +678,7 @@ export async function sightings(browser, base) {
         if (b.whalesOut) {
           n++; first ??= gs.minutes;
           b.whalesOut = null; // spotted
-          busyUntil = gs.minutes + 35;
+          busyUntil = gs.minutes + 5 + 14; // ~5 min to reach the binoculars, then a 14-min encounter
         }
       }
       counts.push(n); firsts.push(first);
@@ -632,9 +688,8 @@ export async function sightings(browser, base) {
   });
   const min = Math.min(...r.counts), avg = r.counts.reduce((a, c) => a + c, 0) / r.counts.length;
   const lateFirst = Math.max(...r.firsts.map((f) => f ?? 999));
-  check(min >= 1, `every simulated trip has at least one sighting (fewest: ${min})`);
-  check(avg >= 2.5, `sightings are frequent (average ${avg.toFixed(1)} per trip over ${r.counts.length} trips)`);
-  check(lateFirst <= 0.3 * 240 + 10, `the first sighting comes by ~30% of the trip at the latest (latest first: minute ${lateFirst})`);
+  check(min >= 10, `every simulated trip has at least 10 sightings (fewest: ${min}, average ${avg.toFixed(1)} over ${r.counts.length} trips)`);
+  check(lateFirst <= 30, `the first sighting comes soon after leaving the harbor (latest first: minute ${lateFirst})`);
   await page.close();
 }
 

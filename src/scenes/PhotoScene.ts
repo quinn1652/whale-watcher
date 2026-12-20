@@ -24,7 +24,12 @@ import { toast } from '../ui/widgets';
  * Photo quality = how much fin + saddle is out of the water × how centered it is × how
  * close the whale is. The best shot of any whale goes to the Identify scene.
  */
-const SHOTS = 8;
+const SHOTS = 5;
+/** Points for a wildlife photo (first of each kind), and for a bald eagle. */
+const WILDLIFE_POINTS = 15;
+const EAGLE_POINTS = 50;
+/** The eagle flies this many times faster than the gulls. */
+const EAGLE_SPEEDUP = 3;
 /**
  * Whales that breach with a "Pink Floyd" (penis out). An in-joke for Sam, not from the
  * ID guides, though it's a real (and much-photographed) male orca thing.
@@ -409,7 +414,14 @@ export class PhotoScene extends Phaser.Scene {
       go();
     };
     loop(2500, 6000, () => this.flyBy('gull', 'gull'));
-    if (names.has('eagle')) this.time.delayedCall(Phaser.Math.Between(6000, 16000), () => this.flyBy('eagle', names.get('eagle')!));
+    // Bald eagles: regulars where the location lists them, an occasional treat anywhere else
+    // (they nest all over the San Juans). The first one comes early: there are only 5 shots.
+    if (names.has('eagle')) {
+      this.time.delayedCall(Phaser.Math.Between(1500, 4000), () => !this.finished && this.flyBy('eagle', names.get('eagle')!));
+      this.time.delayedCall(4000, () => loop(7000, 12000, () => this.flyBy('eagle', names.get('eagle')!)));
+    } else if (Math.random() < 0.4) {
+      this.time.delayedCall(Phaser.Math.Between(2000, 6000), () => !this.finished && this.flyBy('eagle', 'bald eagle'));
+    }
     for (const k of ['seal', 'sealion'] as const) {
       if (names.has(k)) loop(5000, 11000, () => this.popUp(k, names.get(k)!));
     }
@@ -442,8 +454,10 @@ export class PhotoScene extends Phaser.Scene {
     const crit: Critter = { kind, name, img };
     this.critters.push(crit);
     let f = 0;
-    const flap = this.time.addEvent({ delay: kind === 'eagle' ? 700 : 200, loop: true, callback: () => img.active && img.setTexture(frames[++f % frames.length]) });
-    const speed = kind === 'eagle' ? 35 : Phaser.Math.Between(55, 95);
+    const flap = this.time.addEvent({ delay: kind === 'eagle' ? 250 : 200, loop: true, callback: () => img.active && img.setTexture(frames[++f % frames.length]) });
+    // Gulls drift by; the eagle streaks across 3x as fast, so it's a hard (and well-paid) shot.
+    const gullSpeed = Phaser.Math.Between(55, 95);
+    const speed = kind === 'eagle' ? gullSpeed * EAGLE_SPEEDUP : gullSpeed;
     this.tweens.add({
       targets: img, x: ltr ? GAME_WIDTH + 30 : -30, y: y + Phaser.Math.Between(-30, 30),
       duration: ((GAME_WIDTH + 60) / speed) * 1000,
@@ -565,16 +579,20 @@ export class PhotoScene extends Phaser.Scene {
     // Wildlife in the frame.
     const inFrame = this.critters.filter((c) => c.img.active && c.img.visible && c.img.alpha > 0.5 && Math.abs(c.img.x - vx) < 110 && Math.abs(c.img.y - vy) < 80);
     const fresh = inFrame.find((c) => !this.photographed.has(c.kind));
+    const eagle = fresh?.kind === 'eagle';
     if (fresh) {
       this.photographed.add(fresh.kind);
-      GameState.score += 15;
+      GameState.score += eagle ? EAGLE_POINTS : WILDLIFE_POINTS;
+      if (eagle) GameState.addHappiness(2);
       GameState.log.push(`Photographed a ${fresh.name}`);
     }
 
     const msg = behavior
       ?? (bestQ > 0.7 ? 'Great ID shot!' : bestQ > 0.35 ? 'Okay shot…' : bestQ > 0.05 ? 'Too far, or mostly splash.'
-        : fresh ? `Nice ${fresh.name}!` : inFrame.length ? `Another ${inFrame[0].name}.` : 'Just water. 🌊');
+        : eagle ? `BALD EAGLE! 🦅 +${EAGLE_POINTS}` : fresh ? `Nice ${fresh.name}!` : inFrame.length ? `Another ${inFrame[0].name}.` : 'Just water. 🌊');
     toast(this, msg, 90);
+    // A good whale shot with an eagle in it too: still say so.
+    if (eagle && (behavior || bestQ > 0.05)) toast(this, `BALD EAGLE! 🦅 +${EAGLE_POINTS}`, 90);
     if (this.shotsLeft <= 0) this.time.delayedCall(800, () => this.finish());
   }
 
