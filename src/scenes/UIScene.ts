@@ -44,6 +44,14 @@ export class UIScene extends Phaser.Scene {
   }
 
   create() {
+    // Phaser reuses this scene object between trips, so reset its state here. The last trip
+    // ended with the UI stopped mid-dialog, before its "not busy" timer could fire.
+    this.busy = false;
+    this.toastCount = 0;
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.ready = false;
+      this.busy = false;
+    });
     fitToDesign(this);
     const width = GAME_WIDTH;
     this.add.rectangle(0, 0, width, 30, PALETTE.uiPanel, 0.9).setOrigin(0);

@@ -250,6 +250,10 @@ export class BoatScene extends Phaser.Scene {
     this.hadSighting = false;
     this.seaSpeed = CRUISE_SPEED;
     this.seaOffset = 0;
+    this.facing = 'down';
+    this.current = null;
+    this.holdMs = 0;
+    this.cameraOpen = false;
 
     const data = layoutToTileData();
     this.boatW = data[0].length * TILE;
@@ -871,7 +875,9 @@ export class BoatScene extends Phaser.Scene {
   }
 
   private async spotted(x: number, y: number) {
-    const species = this.whalesOut!.species;
+    // A blow still fading on screen after the whales left (or a second quick click): nothing to call in.
+    if (!this.whalesOut) return;
+    const species = this.whalesOut.species;
     this.whalesOut = null;
     this.setBinoculars(false);
 

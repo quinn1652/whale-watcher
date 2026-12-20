@@ -637,3 +637,33 @@ export async function sightings(browser, base) {
   check(lateFirst <= 0.3 * 240 + 10, `the first sighting comes by ~30% of the trip at the latest (latest first: minute ${lateFirst})`);
   await page.close();
 }
+
+/** A second trip (Summary → "Another trip!" → Title → board) starts with working controls. */
+export async function newtrip(browser, base) {
+  const page = await openPage(browser, base, '?scene=Boat');
+  const boat = (fn) => page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); ${fn} })()`);
+  const walks = async () => {
+    const x0 = await boat(`return b.sam.x;`);
+    await page.keyboard.down('ArrowLeft'); await sleep(400); await page.keyboard.up('ArrowLeft');
+    return Math.abs((await boat(`return b.sam.x;`)) - x0) > 20;
+  };
+  await sleep(1500);
+  check(await walks(), 'first trip: Sam walks');
+
+  // End the trip: the captain's goodbye, then the trip report.
+  await boat(`window.__state.minutes = window.__state.tripLengthMinutes - 1; b.tickMinute();`);
+  await sleep(500);
+  await page.keyboard.press('Enter');
+  await sleep(800);
+  check(await page.evaluate(`window.__game.scene.isActive('Summary')`), 'the trip ends in the trip report');
+  await page.mouse.click(960 / 2, 540 - 40); // "Another trip!"
+  await sleep(800);
+  check(await page.evaluate(`window.__game.scene.isActive('Title')`), '"Another trip!" goes back to the title');
+  await page.keyboard.press('e');
+  await sleep(1500);
+  const st = await boat(`return { busy: b.ui.busy, ready: b.ui.ready, minutes: window.__state.minutes };`);
+  check(!st.busy && st.ready, `second trip: the UI isn't stuck busy (${JSON.stringify(st)})`);
+  check(await walks(), 'second trip: Sam walks');
+  await shot(page, 'newtrip-second');
+  await page.close();
+}

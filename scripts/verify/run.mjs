@@ -26,6 +26,7 @@ const CHECKS = {
   questions: checks.questions,
   minigames: checks.minigames,
   sightings: checks.sightings,
+  newtrip: checks.newtrip,
 };
 
 const args = process.argv.slice(2);
