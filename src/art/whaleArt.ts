@@ -43,7 +43,7 @@ function inPolygon(pts: P[], x: number, y: number) {
  * thin tail stock with flukes. Everything above the water line during a normal surfacing
  * (fin, back, saddle) keeps the same shape as before, so ID shots don't change.
  */
-function whaleShape(species: Species, f: FinFeatures, scale: number, bodyScale: number) {
+function whaleShape(species: Species, f: FinFeatures, scale: number, bodyScale: number, floyd = false) {
   const s = scale / CLOSEUP_PX;
   const isOrca = species === 'srkw' || species === 'biggs';
   const W = 60 * s;
@@ -136,12 +136,34 @@ function whaleShape(species: Species, f: FinFeatures, scale: number, bodyScale: 
     fin.push(p);
   }
 
-  const all = [...fin, ...flukes, ...pec];
+  // "Pink Floyd": a male orca's penis out of the genital slit on the belly, about 60% of
+  // the way back. It's long, slender and curls (prehensile); naturalists see it now and
+  // then, mostly when males are socializing. Only drawn on request (see PhotoScene).
+  let penis: { pts: P[]; r: number[] } | null = null;
+  if (floyd) {
+    const bu = 0.6, Lp = L * 0.22;
+    const b0 = { x: xHead + L * bu, y: mid(bu) + half(bu) * 0.85 };
+    const c1 = { x: b0.x + Lp * 0.3, y: b0.y + Lp * 0.55 };
+    const c2 = { x: b0.x - Lp * 0.15, y: b0.y + Lp * 0.85 };
+    const tip = { x: b0.x - Lp * 0.55, y: b0.y + Lp * 0.6 };
+    const pts: P[] = [], rs: number[] = [];
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60, m = 1 - t;
+      pts.push({
+        x: m * m * m * b0.x + 3 * m * m * t * c1.x + 3 * m * t * t * c2.x + t * t * t * tip.x,
+        y: m * m * m * b0.y + 3 * m * m * t * c1.y + 3 * m * t * t * c2.y + t * t * t * tip.y,
+      });
+      rs.push(Math.max(1.1, R * (0.21 - 0.12 * t)));
+    }
+    penis = { pts, r: rs };
+  }
+
+  const all = [...fin, ...flukes, ...pec, ...(penis ? penis.pts.map((p, i) => ({ x: p.x, y: p.y + penis!.r[i] })) : [])];
   const minX = Math.min(xHead, ...all.map((p) => p.x));
   const maxX = Math.max(xTail, ...all.map((p) => p.x));
   const minY = Math.min(-R, ...all.map((p) => p.y));
   const maxY = Math.max(24 * s + R, ...all.map((p) => p.y));
-  return { isOrca, W, H, body, eye, bodyV, flukes, pec, saddle, openPatch, fin, bbox: { minX, maxX, minY, maxY } };
+  return { isOrca, W, H, body, eye, bodyV, flukes, pec, saddle, openPatch, fin, penis, bbox: { minX, maxX, minY, maxY } };
 }
 
 function smooth01(t: number) {
@@ -154,6 +176,21 @@ const HUMPBACK = ['#14181c', '#20262c', '#2d343b', '#3b434c', '#56606a', '#77818
 const SADDLE = ['#5d666c', '#7f888e', '#a4acb1', '#c3c9cd', '#dde2e4'];
 const WHITE = ['#8f9aa1', '#c4ccd1', '#e6ebee', '#ffffff'];
 const HUMPBACK_BELLY = ['#6f7a83', '#9aa5ad', '#c3cbd1', '#e3e8eb'];
+const FLOYD_PINK = ['#7d3347', '#a94c62', '#cf7184', '#eaa0aa', '#fbcfcc'];
+
+/** How far into the penis tube a point is: null outside, else a light value 0..1 (lit from the upper left). */
+function floydAt(penis: { pts: P[]; r: number[] }, x: number, y: number) {
+  let best: { d: number; i: number } | null = null;
+  for (let i = 0; i < penis.pts.length; i++) {
+    const p = penis.pts[i];
+    const d = Math.hypot(x - p.x, y - p.y) / penis.r[i];
+    if (d < 1 && (!best || d < best.d)) best = { d, i };
+  }
+  if (!best) return null;
+  const p = penis.pts[best.i];
+  const nx = (x - p.x) / penis.r[best.i], ny = (y - p.y) / penis.r[best.i];
+  return Math.max(0, Math.min(1, 0.55 - 0.45 * nx - 0.55 * ny));
+}
 
 /** Orca white areas in body coordinates: chin + belly, the flank lobe behind the dorsal, eye patch. */
 function orcaWhite(u: number, v: number) {
@@ -170,8 +207,9 @@ function orcaWhite(u: number, v: number) {
  * Paint a whale into a canvas with its fin base at art-pixel (ox, oy).
  * Light comes from the upper left; shading is banded, then everything is outlined.
  */
-export function paintWhale(ctx: Ctx, species: Species, f: FinFeatures, ox: number, oy: number, scale = 1, bodyScale = 1) {
-  const sh = whaleShape(species, f, scale, bodyScale);
+export function paintWhale(ctx: Ctx, species: Species, f: FinFeatures, ox: number, oy: number, scale = 1, bodyScale = 1, floyd = false) {
+  const sh = whaleShape(species, f, scale, bodyScale, floyd);
+  const inFloyd = (x: number, y: number) => (sh.penis ? floydAt(sh.penis, x, y) : null);
   const dark = sh.isOrca ? ORCA_BLACK : HUMPBACK;
   const inFin = (x: number, y: number) => inPolygon(sh.fin, x, y);
   const inPec = (x: number, y: number) => inPolygon(sh.pec, x, y);
@@ -186,10 +224,15 @@ export function paintWhale(ctx: Ctx, species: Species, f: FinFeatures, ox: numbe
       const bv = sh.bodyV(lx, ly);
       const fluke = !bv && inFluke(lx, ly);
       const pec = inPec(lx, ly);
-      if (!fin && !bv && !fluke && !pec) continue;
+      const pink = !pec ? inFloyd(lx, ly) : null;
+      if (!fin && !bv && !fluke && !pec && pink === null) continue;
 
       let color: string;
-      if (pec) {
+      if (pink !== null) {
+        // Drawn over the belly, with a dark edge where it meets the body.
+        const edge = bv && (inFloyd(lx - 1, ly) === null || inFloyd(lx + 1, ly) === null || inFloyd(lx, ly - 1) === null || inFloyd(lx, ly + 1) === null);
+        color = edge ? '#4a1a28' : ditherPick(FLOYD_PINK, pink, x, y);
+      } else if (pec) {
         // Near-side pectoral fin, drawn over the body with its own dark edge.
         const edge = !inPec(lx - 1, ly) || !inPec(lx + 1, ly) || !inPec(lx, ly - 1) || !inPec(lx, ly + 1);
         if (edge && (bv || fin)) color = '#0a1a26';
@@ -222,7 +265,7 @@ export function paintWhale(ctx: Ctx, species: Species, f: FinFeatures, ox: numbe
       }
 
       // Saddle patch: gray behind the fin (brightness varies per whale).
-      if (sh.saddle && !pec && !(fin && ly < -1)) {
+      if (sh.saddle && !pec && pink === null && !(fin && ly < -1)) {
         const sd = inEllipse(sh.saddle, lx, ly);
         if (sd < 1) {
           const open = sh.openPatch && inEllipse(sh.openPatch, lx, ly) < 1;
@@ -236,8 +279,8 @@ export function paintWhale(ctx: Ctx, species: Species, f: FinFeatures, ox: numbe
 }
 
 /** Size + fin-base anchor (in art px) for a whale texture, plus the body center relative to the fin base. */
-export function whaleCanvasSize(species: Species, f: FinFeatures, scale = 1, bodyScale = 1) {
-  const { bbox, body, H } = whaleShape(species, f, scale, bodyScale);
+export function whaleCanvasSize(species: Species, f: FinFeatures, scale = 1, bodyScale = 1, floyd = false) {
+  const { bbox, body, H } = whaleShape(species, f, scale, bodyScale, floyd);
   const pad = 3;
   const ox = Math.ceil(-bbox.minX) + pad, oy = Math.ceil(-bbox.minY) + pad;
   return { w: Math.ceil(bbox.maxX) + ox + pad, h: Math.ceil(bbox.maxY) + oy + pad, ox, oy, bodyX: body.cx, bodyY: body.cy, finH: H };
@@ -262,10 +305,10 @@ export interface WhaleTex {
  * Cached whale texture. Display with setScale(CLOSEUP_PX) and the returned
  * origin so the image's position is the fin base.
  */
-export function whaleTexture(scene: Phaser.Scene, id: string, species: Species, f: FinFeatures, scale = 1, bodyScale = 1): WhaleTex {
-  const key = `whale-${id}-${scale}-${bodyScale}`;
-  const { w, h, ox, oy, bodyX, bodyY, finH } = whaleCanvasSize(species, f, scale, bodyScale);
-  if (!scene.textures.exists(key)) canvasTexture(scene, key, w, h, (ctx) => paintWhale(ctx, species, f, ox, oy, scale, bodyScale));
+export function whaleTexture(scene: Phaser.Scene, id: string, species: Species, f: FinFeatures, scale = 1, bodyScale = 1, floyd = false): WhaleTex {
+  const key = `whale-${id}-${scale}-${bodyScale}${floyd ? '-floyd' : ''}`;
+  const { w, h, ox, oy, bodyX, bodyY, finH } = whaleCanvasSize(species, f, scale, bodyScale, floyd);
+  if (!scene.textures.exists(key)) canvasTexture(scene, key, w, h, (ctx) => paintWhale(ctx, species, f, ox, oy, scale, bodyScale, floyd));
   return { key, w, h, originX: ox / w, originY: oy / h, bodyOriginX: (ox + bodyX) / w, bodyOriginY: (oy + bodyY) / h, finH };
 }
 

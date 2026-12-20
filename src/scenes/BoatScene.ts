@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
-import { ART_SCALE, CHAR_H, SCENES, TILE, WORLD_VIEW_HEIGHT } from '../config';
+import { ART_SCALE, CHAR_H, FONT, SCENES, TILE, WORLD_VIEW_HEIGHT } from '../config';
 import { designZoom } from '../ui/fit';
 import { SOLID_TILES, GUEST_COUNT } from '../art/pixelArt';
-import { BOAT_LAYOUT, SPOTS, findTiles, layoutToTileData } from '../data/boatLayout';
+import { BOAT_LAYOUT, SPOTS, findPath, findTiles, layoutAt, layoutToTileData } from '../data/boatLayout';
 import { routePosition } from '../data/geo';
-import { QUESTIONS, type PassengerQuestion } from '../data/questions';
+import { QUESTIONS, type AnswerKind, type PassengerQuestion } from '../data/questions';
 import { PUNS, SAM_COMEBACKS } from '../data/puns';
 import { SPECIES_LABEL, getWhale, whalesBySpecies, type Species, type WhaleProfile } from '../data/whales';
 import { travelCompanions } from '../data/catalog';
@@ -27,9 +27,26 @@ import type { UIScene } from './UIScene';
 const K = ART_SCALE;
 
 const MS_PER_GAME_MINUTE = 500; // 240-min trip ≈ 2 real minutes. Tune for fun!
+/** Roll for a whale sighting this often (game minutes) while none are around. */
+const SIGHTING_EVERY_MIN = 5;
+/** Multiplies each location's sighting odds (locations.ts keeps the realistic relative odds). */
+const SIGHTING_BOOST = 1.6;
+/** If no whales have shown up by this fraction of the trip, the next roll always finds some. */
+const GUARANTEED_SIGHTING_BY = 0.3;
+/** In the binoculars: how often something appears (ms), and the chance it's a blow when whales are out. */
+const BINO_SPAWN_MS = 700;
+const BINO_BLOW_CHANCE = 0.6;
 const CRUISE_SPEED = 60 * K; // sea scroll px/sec
 const IDLE_SPEED = 6 * K;
 const WALK_SPEED = 75 * K;
+/** Guests amble: slower than Sam, who is always in a hurry. */
+const GUEST_SPEED = 36 * K;
+/** At most this many guests up and about at once. */
+const MAX_WANDERERS = 3;
+/** Chance a stroll turns into a seasick stroll (walking around a rocking boat is how it starts). */
+const STROLL_SICK_CHANCE = 0.15;
+const SICK_TINT = 0x9fd86b;
+const QUEASY_TINT = 0xd6efb4;
 
 interface Interactable {
   label: string;
@@ -40,11 +57,127 @@ interface Interactable {
   action: () => void;
 }
 
+type TilePos = { x: number; y: number };
+/** Where a wandering guest is headed and how they face once there. */
+type Dest = { tile: TilePos; frame: 'up' | 'down' | 'side'; flip: boolean; kind: 'rail' | 'snacks' | 'head' };
+
 interface Guest {
   sprite: Phaser.GameObjects.Sprite;
   question?: PassengerQuestion;
   bubble?: Phaser.GameObjects.Image;
+  /** Where the guest sits or stands when not wandering, and how they face there. */
+  home: { tile: TilePos; x: number; y: number; frame: string; flip: boolean };
+  /** home: in place · walking: following `path` · lingering: at a destination · sick: stopped, about to puke */
+  mode: 'home' | 'walking' | 'lingering' | 'sick';
+  /** Tile the guest last stood on (where the next path starts). */
+  tile: TilePos;
+  /** Remaining waypoints: tile + world position of the feet. */
+  path: { tile: TilePos; x: number; y: number }[];
+  leg: 'out' | 'back';
+  /** Destination of the outbound leg and how to face once there. */
+  dest?: Dest;
+  /** Puke after this many more waypoints. */
+  pukeIn?: number;
+  /** Mini-game: this guest is asking for the item (bubble stays until Sam brings it). */
+  wants?: Phaser.GameObjects.Image;
+  /** Mini-game items the guest got, kept for the rest of the trip. */
+  gear: Partial<Record<MiniGameKind, Phaser.GameObjects.Image>>;
 }
+
+// --- Mini-games -------------------------------------------------------------
+// Offered when the whales go down on a long dive: hand out as many items as you can in
+// 30 s. Each trip offers both, one per dive, in random order. The rest of the game
+// (clock, whales, questions, captain) waits while one is on.
+
+type MiniGameKind = 'blankets' | 'binoculars';
+
+interface MiniGameDef {
+  title: string;
+  intro: string;
+  yes: string;
+  noToast: string;
+  /** Banner label (with icon) and the end-of-game dialog speaker. */
+  banner: string;
+  name: string;
+  /** The tile Sam stands on (or next to) to grab the items. */
+  source: TilePos;
+  /** Textures: the carried item, the guest's request bubble, the item on the guest. */
+  item: string;
+  bubble: string;
+  worn: string;
+  /** Worn item's top, above the guest's feet (world px). */
+  wornY: number;
+  grab: string;
+  give: string;
+  thanks: string;
+  result: (n: number) => string;
+  log: (n: number) => string;
+}
+
+const MINI_GAMES: Record<MiniGameKind, MiniGameDef> = {
+  blankets: {
+    title: '🧺 MINI GAME: BLANKET RUN! 🧺',
+    intro: 'The boat is speeding up and the guests are FREEZING!\n'
+      + 'Grab blankets from the basket in the cabin (back corner, by the door) with SPACE, up to 3 at a time, '
+      + 'and wrap up as many guests as you can in 30 seconds.',
+    yes: 'Make them cozy!',
+    noToast: 'Back to whale spotting. The guests shiver in silence.',
+    banner: 'BLANKET RUN  🧺',
+    name: 'BLANKET RUN',
+    source: SPOTS.blanketBasket,
+    item: 'blanket', bubble: 'bubble-blanket', worn: 'blanket-worn', wornY: 15 * K,
+    grab: 'Grab a blanket', give: 'Give blanket', thanks: '+1 cozy!',
+    result: (n) => n === 0 ? 'Zero blankets. The guests will be telling this story for years.'
+      : n < 5 ? `${n} blanket${n === 1 ? '' : 's'} delivered. Somewhere, someone is still shivering.`
+      : n < 10 ? `${n} blankets delivered! The cabin is officially cozy.`
+      : `${n} blankets!! You are a blanket legend. The captain is impressed.`,
+    log: (n) => `Blanket run: ${n} cozy guest${n === 1 ? '' : 's'}`,
+  },
+  binoculars: {
+    title: '🔭 MINI GAME: BINOCULAR RUSH! 🔭',
+    intro: 'The whales went down for a long dive and EVERYONE wants to be the first to spot them!\n'
+      + 'Grab loaner binoculars from the crate on the snack bar with SPACE, up to 3 at a time, '
+      + 'and hand out as many as you can in 30 seconds.',
+    yes: 'Hand them out!',
+    noToast: 'Back to whale spotting. The guests squint at the horizon.',
+    banner: 'BINOCULAR RUSH  🔭',
+    name: 'BINOCULAR RUSH',
+    source: SPOTS.binocularReach,
+    item: 'binos', bubble: 'bubble-binos', worn: 'binos-worn', wornY: 15 * K,
+    grab: 'Grab binoculars', give: 'Give binoculars', thanks: '+1 eagle eyes!',
+    result: (n) => n === 0 ? 'Zero binoculars. Everyone is squinting. Somebody is using a paper towel tube.'
+      : n < 5 ? `${n} pair${n === 1 ? '' : 's'} handed out. The rest are sharing, badly.`
+      : n < 10 ? `${n} pairs handed out! The whole boat is scanning the horizon.`
+      : `${n} pairs!! A boat full of naturalists. The captain is impressed.`,
+    log: (n) => `Binocular rush: ${n} pair${n === 1 ? '' : 's'} handed out`,
+  },
+};
+
+interface MiniGame {
+  kind: MiniGameKind;
+  def: MiniGameDef;
+  endsAt: number;
+  delivered: number;
+  /** Items in Sam's arms (0..MINI_CARRY_MAX), stacked on her head. */
+  carrying: number;
+  carried: Phaser.GameObjects.Image[];
+  spawner: Phaser.Time.TimerEvent;
+  /** When the opening splash went off (ms into the game), for `npm run verify`. */
+  splashAt?: number;
+}
+
+const MINI_GAME_MS = 30_000;
+/** Most guests asking at once. They wait until Sam brings the item. */
+const MINI_MAX_ASKS = 5;
+/** A new request this often (ms), and how many are asking right at the start. */
+const MINI_ASK_EVERY_MS = 900;
+const MINI_START_ASKS = 3;
+/** Sam hustles during a mini-game. */
+const MINI_HUSTLE = 1.6;
+/** Sam can carry this many at once (one per press at the source). */
+const MINI_CARRY_MAX = 3;
+/** A whale splash goes off this early in every mini-game (ms). */
+const MINI_SPLASH_BY_MS = 3000;
 
 interface Encounter {
   species: Species;
@@ -79,6 +212,16 @@ export class BoatScene extends Phaser.Scene {
   private whalesOut: { species: Species; expiresAt: number } | null = null;
   private encounter: Encounter | null = null;
   private ending = false;
+  /** The mini-game, while one is on. */
+  miniGame: MiniGame | null = null;
+  /** Mini-games still to offer this trip (one per whale dive). */
+  private miniGamesLeft: MiniGameKind[] = [];
+  /** Whales have been out at least once this trip. */
+  private hadSighting = false;
+  /** Kind of the last answer given to a guest (read by `npm run verify`). */
+  lastAnswer: AnswerKind | null = null;
+  /** Order the answers were offered in, top to bottom (read by `npm run verify`). */
+  answerOrder: AnswerKind[] = [];
   /** True while the Photo/ID overlay (not the chart) has the Boat paused. */
   private cameraOpen = false;
   /** Latched key presses (event-driven so even very quick taps register). */
@@ -102,6 +245,9 @@ export class BoatScene extends Phaser.Scene {
     this.whalesOut = null;
     this.encounter = null;
     this.ending = false;
+    this.miniGame = null;
+    this.miniGamesLeft = Phaser.Utils.Array.Shuffle<MiniGameKind>(['blankets', 'binoculars']);
+    this.hadSighting = false;
     this.seaSpeed = CRUISE_SPEED;
     this.seaOffset = 0;
 
@@ -127,6 +273,9 @@ export class BoatScene extends Phaser.Scene {
     // Props
     this.add.image(tileX(SPOTS.binoculars.x), tileY(SPOTS.binoculars.y), 'binoculars').setOrigin(0.5, 1).setDepth(tileY(SPOTS.binoculars.y));
     this.add.image(tileX(SPOTS.toilet.x), tileY(SPOTS.toilet.y) - 2 * K, 'toilet').setOrigin(0.5, 1).setDepth(tileY(SPOTS.toilet.y));
+    this.add.image(tileX(SPOTS.blanketBasket.x), tileY(SPOTS.blanketBasket.y), 'basket').setOrigin(0.5, 1).setDepth(tileY(SPOTS.blanketBasket.y));
+    // On the counter top (the counter tile's face is the lower part of the tile).
+    this.add.image(tileX(SPOTS.binocularCrate.x), tileY(SPOTS.binocularCrate.y) - 6 * K, 'binos-crate').setOrigin(0.5, 1).setDepth(tileY(SPOTS.binocularCrate.y) + 1);
 
     // Characters
     this.captain = this.add.sprite(tileX(SPOTS.captain.x), tileY(SPOTS.captain.y), 'captain', 'side0').setOrigin(0.5, 1);
@@ -169,6 +318,7 @@ export class BoatScene extends Phaser.Scene {
     // Clocks
     this.time.addEvent({ delay: MS_PER_GAME_MINUTE, loop: true, callback: () => this.tickMinute() });
     this.scheduleRandomEvent();
+    this.time.addEvent({ delay: 3000, loop: true, callback: () => this.maybeStroll() });
 
     // Return from the photo/ID overlay
     const onResume = () => {
@@ -207,6 +357,10 @@ export class BoatScene extends Phaser.Scene {
     // Encounter whales drift alongside
     this.encounter?.sprites.forEach((s) => (s.x += (this.seaSpeed < 20 * K ? 4 * K : -30 * K) * dt));
 
+    // Guests keep milling about while Sam scans with the binoculars, but not during dialog.
+    if (this.ui.ready && !this.ui.busy && !this.ending) this.updateGuests(dt);
+    this.updateMiniGame();
+
     const frozen = !this.ui.ready || this.ui.busy || this.binoculars || this.ending;
     if (frozen) {
       this.sam.setVelocity(0, 0);
@@ -234,7 +388,7 @@ export class BoatScene extends Phaser.Scene {
     const up = this.cursors.up.isDown || this.keys.W.isDown;
     const down = this.cursors.down.isDown || this.keys.S.isDown;
     const v = new Phaser.Math.Vector2((right ? 1 : 0) - (left ? 1 : 0), (down ? 1 : 0) - (up ? 1 : 0));
-    if (v.lengthSq() > 0) v.normalize().scale(WALK_SPEED);
+    if (v.lengthSq() > 0) v.normalize().scale(this.miniGame ? WALK_SPEED * MINI_HUSTLE : WALK_SPEED);
     this.sam.setVelocity(v.x, v.y);
 
     if (v.lengthSq() === 0) {
@@ -279,6 +433,8 @@ export class BoatScene extends Phaser.Scene {
   }
 
   private nearestInteractable(): Interactable | null {
+    // During a mini-game the rest of the boat is on hold: only its items.
+    if (this.miniGame) return this.closest(this.miniGameInteractables());
     const list: Interactable[] = [];
     const bx = tileX(SPOTS.binoculars.x), by = tileY(SPOTS.binoculars.y);
     list.push({ label: 'Scan for whales', x: bx, y: by, action: () => this.setBinoculars(true) });
@@ -293,13 +449,7 @@ export class BoatScene extends Phaser.Scene {
     for (const g of this.guests) {
       if (g.question) list.push({ label: 'Answer question', x: g.sprite.x, y: g.sprite.y, action: () => this.answerGuest(g) });
     }
-
-    let best: Interactable | null = null;
-    let bestD = 26 * K;
-    for (const it of list) {
-      const d = Phaser.Math.Distance.Between(this.sam.x, this.sam.y, it.x, it.y);
-      if (d < bestD) { best = it; bestD = d; }
-    }
+    let best = this.closest(list);
 
     // Camera works anywhere along the rail on the side the whales are on.
     if (!best && this.encounter && !this.encounter.photographed && this.encounter.whale) {
@@ -310,12 +460,39 @@ export class BoatScene extends Phaser.Scene {
     return best;
   }
 
+  /** The nearest interactable within reach of Sam. */
+  private closest(list: Interactable[]): Interactable | null {
+    let best: Interactable | null = null;
+    let bestD = 26 * K;
+    for (const it of list) {
+      const d = Phaser.Math.Distance.Between(this.sam.x, this.sam.y, it.x, it.y);
+      if (d < bestD) { best = it; bestD = d; }
+    }
+    return best;
+  }
+
+  private miniGameInteractables(): Interactable[] {
+    const run = this.miniGame!;
+    const list: Interactable[] = [];
+    if (run.carrying < MINI_CARRY_MAX) {
+      list.push({
+        label: `${run.def.grab} (${run.carrying}/${MINI_CARRY_MAX})`,
+        x: tileX(run.def.source.x), y: tileY(run.def.source.y), action: () => this.grabItem(),
+      });
+    }
+    if (run.carrying > 0) {
+      for (const g of this.guests) if (g.wants) list.push({ label: run.def.give, x: g.sprite.x, y: g.sprite.y, action: () => this.giveItem(g) });
+    }
+    return list;
+  }
+
   // -------------------------------------------------------------------------
   // Trip clock & events
   // -------------------------------------------------------------------------
 
   private tickMinute() {
-    if (this.ending) return;
+    // A mini-game stops the clock: no time passes, no whales show up, the trip can't end.
+    if (this.ending || this.miniGame) return;
     GameState.minutes++;
     const pos = routePosition(GameState.route, GameState.tripFraction);
     GameState.locationKey = pos.near.key;
@@ -323,13 +500,16 @@ export class BoatScene extends Phaser.Scene {
     // Unseen whales eventually wander off.
     if (this.whalesOut && GameState.minutes > this.whalesOut.expiresAt) this.whalesOut = null;
 
-    // Every 10 min with no whales around, roll for a sighting based on location.
-    if (!this.whalesOut && !this.encounter && GameState.minutes % 10 === 0) {
-      const species = rollSpecies(pos.near.sightings);
+    // Every few minutes with no whales around, roll for a sighting based on location.
+    // If the trip is getting on without a single sighting, the whales show up anyway.
+    if (!this.whalesOut && !this.encounter && GameState.minutes % SIGHTING_EVERY_MIN === 0) {
+      const overdue = !this.hadSighting && GameState.tripFraction >= GUARANTEED_SIGHTING_BY;
+      const species = rollSpecies(pos.near.sightings, SIGHTING_BOOST) ?? (overdue ? likeliestSpecies(pos.near.sightings) : null);
       if (species) {
+        this.hadSighting = true;
         this.whalesOut = { species, expiresAt: GameState.minutes + 25 };
         // A guest notices something — a hint to go to the binoculars.
-        this.time.delayedCall(4000, () => this.whalesOut && this.ui.toast('A guest shouts: "I think I saw a splash!"'));
+        this.time.delayedCall(4000, () => this.whalesOut && !this.miniGame && this.ui.toast('A guest shouts: "I think I saw a splash!"'));
       }
     }
 
@@ -341,7 +521,7 @@ export class BoatScene extends Phaser.Scene {
   private scheduleRandomEvent() {
     this.time.delayedCall(Phaser.Math.Between(9000, 18000), () => {
       if (!this.ending) {
-        if (!this.ui.busy && !this.binoculars) this.randomEvent();
+        if (!this.ui.busy && !this.binoculars && !this.miniGame) this.randomEvent();
         this.scheduleRandomEvent();
       }
     });
@@ -349,7 +529,7 @@ export class BoatScene extends Phaser.Scene {
 
   private randomEvent() {
     const roll = Math.random();
-    if (roll < 0.3) this.spawnPuke();
+    if (roll < 0.3) this.guestGetsSeasick();
     else if (roll < 0.5) this.dirtyHead();
     else if (roll < 0.8) this.guestAsks();
     else this.captainPun(true);
@@ -360,25 +540,204 @@ export class BoatScene extends Phaser.Scene {
   // -------------------------------------------------------------------------
 
   private spawnGuests() {
+    const add = (tex: string, tile: TilePos, x: number, y: number, frame: string, flip: boolean) => {
+      const sprite = this.add.sprite(x, y, tex, frame).setOrigin(0.5, 1).setFlipX(flip);
+      sprite.setDepth(sprite.y);
+      this.guests.push({ sprite, home: { tile, x, y, frame, flip }, mode: 'home', tile, path: [], leg: 'out', gear: {} });
+    };
     // Seated guests on random bench seats
     const seats = Phaser.Utils.Array.Shuffle(findTiles('s')).slice(0, 12);
-    seats.forEach((s, i) => {
-      const sprite = this.add.sprite(tileX(s.x), tileY(s.y) - 2 * K, `guest${i % GUEST_COUNT}`, 'down0').setOrigin(0.5, 1);
-      sprite.setDepth(sprite.y);
-      this.guests.push({ sprite });
-    });
+    seats.forEach((s, i) => add(`guest${i % GUEST_COUNT}`, s, tileX(s.x), tileY(s.y) - 2 * K, 'down0', false));
     // A few guests at the rails, looking out to sea
     const railSpots = [{ x: 12, y: 1, f: 'up0' }, { x: 20, y: 11, f: 'down0' }, { x: 35, y: 2, f: 'up0' }, { x: 4, y: 6, f: 'side0' }];
-    railSpots.forEach((r, i) => {
-      const sprite = this.add.sprite(tileX(r.x), tileY(r.y), `guest${(i + 5) % GUEST_COUNT}`, r.f).setOrigin(0.5, 1);
-      if (r.f === 'side0') sprite.setFlipX(true);
-      sprite.setDepth(sprite.y);
-      this.guests.push({ sprite });
+    railSpots.forEach((r, i) => add(`guest${(i + 5) % GUEST_COUNT}`, r, tileX(r.x), tileY(r.y), r.f, r.f === 'side0'));
+  }
+
+  // --- Wandering --------------------------------------------------------------
+
+  /** Places guests wander to: the rail for the view, the snack counter, the head. */
+  private guestDestinations(): { rail: Dest[]; snacks: Dest[]; head: Dest[] } {
+    const rail = BOAT_LAYOUT.flatMap((row, y) => [...row].flatMap((c, x): Dest[] => {
+      if (c !== '.') return [];
+      if (x === SPOTS.binoculars.x && y === SPOTS.binoculars.y) return []; // Sam's station
+      if (layoutAt(x, y - 1) === '#') return [{ tile: { x, y }, frame: 'up', flip: false, kind: 'rail' }];
+      if (layoutAt(x, y + 1) === '#') return [{ tile: { x, y }, frame: 'down', flip: false, kind: 'rail' }];
+      if (layoutAt(x + 1, y) === '#') return [{ tile: { x, y }, frame: 'side', flip: false, kind: 'rail' }];
+      if (layoutAt(x - 1, y) === '#') return [{ tile: { x, y }, frame: 'side', flip: true, kind: 'rail' }];
+      return [];
+    }));
+    const snacks = findTiles('c')
+      .filter((t) => layoutAt(t.x, t.y - 1) === 'k')
+      .map((tile) => ({ tile, frame: 'up' as const, flip: false, kind: 'snacks' as const }));
+    const head = findTiles('h')
+      .filter((t) => t.x !== SPOTS.toilet.x || t.y !== SPOTS.toilet.y)
+      .map((tile) => ({ tile, frame: 'up' as const, flip: false, kind: 'head' as const }));
+    return { rail, snacks, head };
+  }
+
+  /** Tiles someone is standing on, sitting at or heading to. */
+  private takenTiles() {
+    const taken = new Set<string>();
+    for (const g of this.guests) {
+      taken.add(`${g.home.tile.x},${g.home.tile.y}`);
+      if (g.dest) taken.add(`${g.dest.tile.x},${g.dest.tile.y}`);
+    }
+    return taken;
+  }
+
+  /** Every few seconds, maybe send a guest for a wander. */
+  private maybeStroll() {
+    if (this.ending || this.ui.busy || this.miniGame) return;
+    if (this.guests.filter((g) => g.mode !== 'home').length >= MAX_WANDERERS) return;
+    if (Math.random() < 0.55) this.startStroll(Math.random() < STROLL_SICK_CHANCE);
+  }
+
+  /** Send an idle guest somewhere. A sick guest heads for fresh air at the rail and doesn't quite make it. */
+  private startStroll(sick: boolean, guest?: Guest): Guest | null {
+    const g = guest ?? Phaser.Utils.Array.GetRandom(this.guests.filter((x) => x.mode === 'home' && !x.question && !x.wants));
+    if (!g) return null;
+    const { rail, snacks, head } = this.guestDestinations();
+    const taken = this.takenTiles();
+    const roll = Math.random();
+    const pool = sick || roll < 0.6 ? rail : roll < 0.8 ? snacks : head;
+    const free = pool.filter((d) => !taken.has(`${d.tile.x},${d.tile.y}`));
+    if (!free.length) return null;
+    const dist = (d: Dest) => Math.abs(d.tile.x - g.tile.x) + Math.abs(d.tile.y - g.tile.y);
+    // Sick guests make for the nearest rail; everyone else picks somewhere not too far.
+    const near = free.filter((d) => dist(d) <= 16);
+    const dest = sick
+      ? free.sort((a, b) => dist(a) - dist(b))[Phaser.Math.Between(0, Math.min(2, free.length - 1))]
+      : Phaser.Utils.Array.GetRandom(near.length ? near : free);
+    if (!this.walkGuest(g, dest.tile, 'out')) return null;
+    g.dest = dest;
+    if (sick) {
+      // Somewhere along the way it all comes up. Rarely right at the start, never at the rail.
+      g.pukeIn = Phaser.Math.Between(Math.min(2, g.path.length - 1), Math.max(1, g.path.length - 2));
+      g.sprite.setTint(QUEASY_TINT);
+    }
+    return g;
+  }
+
+  /** Point the guest along a fresh path from where they stand. */
+  private walkGuest(g: Guest, to: TilePos, leg: 'out' | 'back'): boolean {
+    const tiles = findPath(g.tile, to);
+    if (!tiles || tiles.length < 2) return false;
+    g.path = tiles.slice(1).map((tile) => ({ tile, x: tileX(tile.x), y: tileY(tile.y) }));
+    if (leg === 'back') Object.assign(g.path[g.path.length - 1], { x: g.home.x, y: g.home.y });
+    g.leg = leg;
+    g.mode = 'walking';
+    return true;
+  }
+
+  private updateGuests(dt: number) {
+    for (const g of this.guests) {
+      if (g.mode !== 'walking') continue;
+      const next = g.path[0];
+      if (!next) { this.guestArrives(g); continue; }
+      const dx = next.x - g.sprite.x, dy = next.y - g.sprite.y;
+      const dist = Math.hypot(dx, dy);
+      const step = GUEST_SPEED * dt;
+      if (dist <= step) {
+        g.sprite.setPosition(next.x, next.y);
+        g.tile = next.tile;
+        g.path.shift();
+        if (g.pukeIn !== undefined && --g.pukeIn <= 0) this.guestPukes(g);
+      } else {
+        g.sprite.x += (dx / dist) * step;
+        g.sprite.y += (dy / dist) * step;
+        const dir = Math.abs(dx) > Math.abs(dy) ? 'side' : dy < 0 ? 'up' : 'down';
+        g.sprite.setFlipX(dir === 'side' && dx < 0);
+        g.sprite.anims.play(`${g.sprite.texture.key}-walk-${dir}`, true);
+      }
+      g.sprite.setDepth(g.sprite.y);
+    }
+  }
+
+  private guestArrives(g: Guest) {
+    g.sprite.anims.stop();
+    if (g.leg === 'back') {
+      g.mode = 'home';
+      g.dest = undefined;
+      g.tile = g.home.tile;
+      g.sprite.setPosition(g.home.x, g.home.y).setFrame(g.home.frame).setFlipX(g.home.flip).setDepth(g.home.y);
+      return;
+    }
+    const d = g.dest!;
+    g.mode = 'lingering';
+    g.sprite.setFrame(`${d.frame}0`).setFlipX(d.flip);
+    // Somebody always leaves the head worse than they found it.
+    if (d.kind === 'head' && Math.random() < 0.3) this.time.delayedCall(2000, () => this.dirtyHead());
+    this.time.delayedCall(Phaser.Math.Between(3000, 8000), () => {
+      if (g.mode === 'lingering' && !this.walkGuest(g, g.home.tile, 'back')) this.sendHome(g);
     });
   }
 
+  /** Put a guest straight back in their spot (if no path home exists). */
+  private sendHome(g: Guest) {
+    g.leg = 'back';
+    this.guestArrives(g);
+  }
+
+  /** Mid-stroll, the boat wins: stop, sway, heave over the deck, then shuffle back to sit down. */
+  private guestPukes(g: Guest) {
+    g.pukeIn = undefined;
+    g.mode = 'sick';
+    g.sprite.anims.stop();
+    // Turn sideways so the whole sorry event is visible.
+    const was = g.sprite.anims.currentAnim?.key.split('-').pop() ?? 'down';
+    const flip = was === 'side' ? g.sprite.flipX : Math.random() < 0.5;
+    g.sprite.setFrame('side0').setFlipX(flip).setTint(SICK_TINT);
+    const x0 = g.sprite.x, y0 = g.sprite.y;
+    this.tweens.add({ targets: g.sprite, x: x0 + K, duration: 90, yoyo: true, repeat: 3, onComplete: () => g.sprite.setX(x0) });
+    this.time.delayedCall(800, () => g.sprite.active && g.mode === 'sick' && this.vomit(g, x0, y0, flip ? -1 : 1));
+  }
+
+  /** The heave: lean forward, "HURK!", a stream of chunks arcing onto the deck, a growing puddle. */
+  private vomit(g: Guest, x0: number, y0: number, dir: number) {
+    const STREAM_MS = 900;
+    const mouthX = x0 + dir * 5 * K, mouthY = y0 - 15 * K;
+    const landX = x0 + dir * 12 * K, landY = y0;
+
+    // Lean in and hold for the stream.
+    this.tweens.add({ targets: g.sprite, y: y0 + 2 * K, x: x0 + dir * K, duration: 120, hold: STREAM_MS, yoyo: true });
+    const hurk = this.add.text(x0, y0 - 28 * K, Phaser.Utils.Array.GetRandom(['HURK!', 'BLEGH!', 'HUURP!']), {
+      fontFamily: FONT.pixel, fontSize: `${5 * K}px`, color: '#c4dd6e', stroke: '#0b2233', strokeThickness: 2 * K,
+    }).setOrigin(0.5, 1).setDepth(9999);
+    this.tweens.add({ targets: hurk, y: hurk.y - 8 * K, alpha: 0, delay: 500, duration: 700, onComplete: () => hurk.destroy() });
+
+    // The puddle spreads as the stream lands.
+    const puddle = this.spawnPuke(landX, landY);
+    puddle.setScale(0.2);
+    this.tweens.add({ targets: puddle, scale: 1, duration: STREAM_MS + 200, ease: 'Quad.easeOut' });
+
+    const colors = [0x7a9a33, 0x9bbf4a, 0xc4dd6e, 0xd9c27a];
+    this.time.addEvent({
+      delay: 30, repeat: Math.floor(STREAM_MS / 30), callback: () => {
+        const c = this.add.rectangle(mouthX, mouthY, 2 * K, 2 * K, Phaser.Utils.Array.GetRandom(colors)).setDepth(g.sprite.depth + 1);
+        const tx = landX + Phaser.Math.Between(-4, 4) * K;
+        this.tweens.add({ targets: c, x: tx, duration: 280 });
+        this.tweens.add({ targets: c, y: landY - Phaser.Math.Between(1, 4) * K, duration: 280, ease: 'Quad.easeIn', onComplete: () => c.destroy() });
+      },
+    });
+
+    this.time.delayedCall(STREAM_MS + 600, () => {
+      if (!g.sprite.active || g.mode !== 'sick') return;
+      g.sprite.setPosition(x0, y0);
+      // Fresh air didn't happen; they go sit back down (looking at the horizon helps, Sam will tell them).
+      g.dest = undefined;
+      if (!this.walkGuest(g, g.home.tile, 'back')) this.sendHome(g);
+      this.time.delayedCall(12000, () => g.sprite.active && g.sprite.clearTint());
+    });
+  }
+
+  /** Random event: a guest goes green and heads for the rail. */
+  private guestGetsSeasick() {
+    if (this.startStroll(true)) this.ui.toast('😵 A guest is looking a little green...');
+    else this.spawnPuke();
+  }
+
   private guestAsks() {
-    const idle = this.guests.filter((g) => !g.question);
+    const idle = this.guests.filter((g) => !g.question && !g.wants && g.mode === 'home');
     if (!idle.length) return;
     const g = Phaser.Utils.Array.GetRandom(idle);
     g.question = Phaser.Utils.Array.GetRandom(QUESTIONS);
@@ -388,23 +747,44 @@ export class BoatScene extends Phaser.Scene {
 
   private async answerGuest(g: Guest) {
     const q = g.question!;
-    const answers = Phaser.Utils.Array.Shuffle([...q.answers]);
-    const pick = await this.ui.dialog([{ speaker: q.asker, text: `"${q.question}"` }], answers.map((a) => a.text));
-    const a = answers[pick];
-    GameState.addHappiness(a.good ? 6 : -6);
-    if (a.good) GameState.score += 25;
+    // Always one correct and one sassy answer, in a fresh order every time.
+    const kinds = Phaser.Utils.Array.Shuffle<AnswerKind>(['correct', 'sassy']);
+    this.answerOrder = kinds;
+    const pick = await this.ui.dialog([{ speaker: q.asker, text: `"${q.question}"` }], kinds.map((k) => q[k].text));
+    const kind = kinds[pick];
+    if (kind === 'correct') {
+      GameState.score += 1;
+      GameState.addHappiness(6);
+    } else {
+      GameState.score += 1;
+      GameState.stars += 1;
+      GameState.addHappiness(4);
+      GameState.log.push('Answered a guest with sass ⭐');
+    }
+    this.lastAnswer = kind;
     g.bubble?.destroy();
     g.bubble = undefined;
     g.question = undefined;
-    await this.ui.dialog([{ text: a.reaction }]);
+    const bonus = kind === 'sassy' ? '+1 point ⭐ sass star!' : '+1 point';
+    await this.ui.dialog([{ text: `${q[kind].reaction}\n\n${bonus}`, starBurst: kind === 'sassy' }]);
   }
 
-  private spawnPuke() {
-    const spot = Phaser.Utils.Array.GetRandom(this.walkable);
-    const m = this.add.image(tileX(spot.x), tileY(spot.y) - 4 * K, 'puke').setDepth(tileY(spot.y) - 8 * K);
+  /** A puddle at a world position (feet level), or on a random deck tile. */
+  private spawnPuke(x?: number, y?: number): Phaser.GameObjects.Image {
+    if (x === undefined || y === undefined) {
+      const spot = Phaser.Utils.Array.GetRandom(this.walkable);
+      x = tileX(spot.x);
+      y = tileY(spot.y);
+    }
+    const m = this.add.image(Math.round(x), Math.round(y - 4 * K), 'puke').setDepth(y - 8 * K);
     this.messes.push(m);
-    this.ui.toast('🤢 Someone got seasick! Find the mess and mop it up.');
+    this.ui.toast(Phaser.Utils.Array.GetRandom([
+      "🤢 They didn't make it to the rail. Grab the mop!",
+      '🤢 "I never get seasick," they said. Mop time!',
+      '🤢 Someone got seasick! Find the mess and mop it up.',
+    ]));
     GameState.addHappiness(-3);
+    return m;
   }
 
   private cleanMess(m: Phaser.GameObjects.Image) {
@@ -460,7 +840,7 @@ export class BoatScene extends Phaser.Scene {
     if (on) {
       cam.pan(this.boatW / 2, this.boatH / 2, 500, 'Sine.easeInOut');
       cam.zoomTo(this.binoZoom(), 500);
-      this.blowTimer = this.time.addEvent({ delay: 900, loop: true, callback: () => this.spawnDistantThing() });
+      this.blowTimer = this.time.addEvent({ delay: BINO_SPAWN_MS, loop: true, callback: () => this.spawnDistantThing() });
     } else {
       this.blowTimer?.remove();
       cam.zoomTo(this.worldZoom(), 400); // syncCamera resumes centering on Sam
@@ -469,7 +849,7 @@ export class BoatScene extends Phaser.Scene {
 
   /** Blows (if whales are out there) and decoy whitecaps far from the boat. */
   private spawnDistantThing() {
-    const isBlow = !!this.whalesOut && Math.random() < 0.35;
+    const isBlow = !!this.whalesOut && Math.random() < BINO_BLOW_CHANCE;
     const angle = Phaser.Math.FloatBetween(-Math.PI, Math.PI);
     const dist = Phaser.Math.Between(180 * K, 300 * K);
     const x = this.boatW / 2 + Math.cos(angle) * dist * 1.4;
@@ -533,7 +913,7 @@ export class BoatScene extends Phaser.Scene {
       sprites.push(s);
     }
     this.encounter = { species, whale, side, sprites, endsAt: GameState.minutes + 30, photographed: false };
-    this.guests.forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 2 * K, yoyo: true, duration: 150, repeat: 3 }));
+    this.guests.filter((g) => g.mode === 'home' || g.mode === 'lingering').forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 2 * K, yoyo: true, duration: 150, repeat: 3 }));
     if (whale && count === 1 && tex === 'orca' && whale.sex === 'M') this.ui.toast('Just one tall fin. A lone male!');
     this.ui.toast(whale ? `Go to the ${side} rail and grab your camera! 📷` : `${SPECIES_LABEL[species]}! Enjoy the view.`);
     const behaviors = whale?.catalog.behaviors ?? [];
@@ -578,7 +958,7 @@ export class BoatScene extends Phaser.Scene {
       },
     });
     GameState.addHappiness(showoff ? 2 : 4);
-    this.guests.forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 3 * K, yoyo: true, duration: 120, repeat: 2 }));
+    this.guests.filter((g) => g.mode === 'home' || g.mode === 'lingering').forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 3 * K, yoyo: true, duration: 120, repeat: 2 }));
     this.ui.toast(Phaser.Utils.Array.GetRandom(
       showoff
         ? ['BREACH! Right off the rail!', 'He did it AGAIN!', 'Another breach! The whole boat is screaming.', 'Is he... showing off for us?']
@@ -605,6 +985,151 @@ export class BoatScene extends Phaser.Scene {
     e.sprites.forEach((s) => this.tweens.add({ targets: s, alpha: 0, duration: 1500, onComplete: () => s.destroy() }));
     this.tweens.add({ targets: this, seaSpeed: CRUISE_SPEED, duration: 3000 });
     this.ui.toast('The whales head off on a long dive. Back up to speed!');
+    this.time.delayedCall(2500, () => this.offerMiniGame());
+  }
+
+  // -------------------------------------------------------------------------
+  // Mini-games (blanket run, binocular rush)
+  // -------------------------------------------------------------------------
+
+  /** After a long dive, offer the next mini-game of this trip as a pop-up. */
+  private async offerMiniGame() {
+    const kind = this.miniGamesLeft[0];
+    // Needs ~30 s of trip left (a game minute is MS_PER_GAME_MINUTE of real time).
+    const minutesNeeded = MINI_GAME_MS / MS_PER_GAME_MINUTE + 5;
+    if (!kind || this.ending || this.miniGame || this.encounter || this.ui.busy || GameState.timeLeft < minutesNeeded) return;
+    this.miniGamesLeft.shift();
+    if (this.binoculars) this.setBinoculars(false);
+    const def = MINI_GAMES[kind];
+    const pick = await this.ui.popup(def.title, def.intro, [def.yes, "I don't care about them"]);
+    if (pick === 0) this.startMiniGame(kind);
+    else this.ui.toast(def.noToast);
+  }
+
+  startMiniGame(kind: MiniGameKind) {
+    if (this.miniGame) return;
+    const def = MINI_GAMES[kind];
+    // Everyone back in their spot (no strolls, no seasick walks), questions on hold.
+    for (const g of this.guests) {
+      if (g.mode !== 'home') {
+        g.pukeIn = undefined;
+        g.sprite.clearTint();
+        this.sendHome(g);
+      }
+      g.bubble?.setVisible(false);
+    }
+    const carried = Array.from({ length: MINI_CARRY_MAX }, (_, i) =>
+      this.add.image(this.sam.x, this.sam.y, def.item).setOrigin(0.5, 1).setDepth(9998 + i * 0.1).setVisible(false));
+    const startedAt = this.time.now;
+    const run: MiniGame = {
+      kind, def,
+      endsAt: startedAt + MINI_GAME_MS,
+      delivered: 0,
+      carrying: 0,
+      carried,
+      spawner: this.time.addEvent({ delay: MINI_ASK_EVERY_MS, loop: true, callback: () => this.guestWants() }),
+    };
+    this.miniGame = run;
+    for (let i = 0; i < MINI_START_ASKS; i++) this.guestWants();
+    // A whale splash right at the start, on Sam's side of the boat.
+    this.time.delayedCall(Phaser.Math.Between(500, MINI_SPLASH_BY_MS - 300), () => {
+      if (this.miniGame !== run) return;
+      const port = this.sam.y < this.boatH / 2;
+      const x = Phaser.Math.Clamp(this.sam.x + Phaser.Math.Between(-60, 60) * K, 40 * K, this.boatW - 40 * K);
+      this.splashAt(x, port ? -22 * K : this.boatH + 22 * K);
+      run.splashAt = this.time.now - startedAt;
+      this.ui.toast('A guest: "WHOA, what was THAT?!"');
+    });
+    GameState.log.push(`Started a mini-game: ${def.name.toLowerCase()}`);
+  }
+
+  /** Whether a guest's spot is inside the cabin (seats and carpet), where the mini-games happen. */
+  guestInside(g: Guest) {
+    return 'sc'.includes(layoutAt(g.home.tile.x, g.home.tile.y));
+  }
+
+  /** A guest pops a request bubble. It stays until Sam brings the item. */
+  private guestWants() {
+    const run = this.miniGame;
+    if (!run) return;
+    if (this.guests.filter((g) => g.wants).length >= MINI_MAX_ASKS) return;
+    const g = Phaser.Utils.Array.GetRandom(this.guests.filter((x) =>
+      x.mode === 'home' && this.guestInside(x) && !x.question && !x.wants && !x.gear[run.kind]));
+    if (!g) return;
+    const bubble = this.add.image(g.sprite.x, g.sprite.y - 26 * K, run.def.bubble).setDepth(9999);
+    this.tweens.add({ targets: bubble, y: bubble.y - 2, yoyo: true, repeat: -1, duration: 300 });
+    g.wants = bubble;
+  }
+
+  /** The request bubble fades away once the guest has what they asked for. */
+  private clearWants(g: Guest, fade = true) {
+    const b = g.wants;
+    if (!b) return;
+    g.wants = undefined;
+    this.tweens.killTweensOf(b);
+    if (!fade) return void b.destroy();
+    this.tweens.add({ targets: b, alpha: 0, y: b.y - 6 * K, duration: 350, onComplete: () => b.destroy() });
+  }
+
+  private grabItem() {
+    const run = this.miniGame;
+    if (!run || run.carrying >= MINI_CARRY_MAX) return;
+    run.carrying++;
+    run.carried.forEach((c, i) => c.setVisible(i < run.carrying));
+    if (run.carrying === MINI_CARRY_MAX) this.floatText(this.sam.x, this.sam.y - CHAR_H - 8 * K, 'Arms full!', '#ffffff');
+  }
+
+  private giveItem(g: Guest) {
+    const run = this.miniGame;
+    if (!run || run.carrying <= 0 || !g.wants) return;
+    run.carrying--;
+    run.carried.forEach((c, i) => c.setVisible(i < run.carrying));
+    run.delivered++;
+    this.clearWants(g);
+    g.gear[run.kind] = this.add.image(g.sprite.x, g.sprite.y, run.def.worn).setOrigin(0.5, 0);
+    GameState.score += 1;
+    GameState.addHappiness(2);
+    this.floatText(g.sprite.x, g.sprite.y - 30 * K, run.def.thanks, '#f2b134');
+  }
+
+  /** Worn items follow their guests; carried ones ride on Sam's head; the countdown ticks. */
+  private updateMiniGame() {
+    for (const g of this.guests) {
+      // Blanket over the shoulders, binoculars on top of it on their strap.
+      g.gear.blankets?.setPosition(Math.round(g.sprite.x), Math.round(g.sprite.y - MINI_GAMES.blankets.wornY)).setDepth(g.sprite.depth + 0.5);
+      g.gear.binoculars?.setPosition(Math.round(g.sprite.x), Math.round(g.sprite.y - MINI_GAMES.binoculars.wornY)).setDepth(g.sprite.depth + 0.6);
+    }
+    const run = this.miniGame;
+    if (!run) return;
+    // A little stack on her head, a few pixels per item.
+    run.carried.forEach((c, i) => c.setPosition(Math.round(this.sam.x), Math.round(this.sam.y - CHAR_H + 2 - i * 5 * K)));
+    const left = Math.max(0, Math.ceil((run.endsAt - this.time.now) / 1000));
+    this.ui.setBanner(`${run.def.banner} ${run.delivered}   0:${String(left).padStart(2, '0')}`);
+    if (this.time.now >= run.endsAt) this.endMiniGame();
+  }
+
+  private endMiniGame() {
+    const run = this.miniGame;
+    if (!run) return;
+    this.miniGame = null;
+    run.spawner.remove();
+    run.carried.forEach((c) => c.destroy());
+    this.guests.forEach((g) => {
+      this.clearWants(g, false);
+      g.bubble?.setVisible(true);
+    });
+    this.ui.setBanner(null);
+    const n = run.delivered;
+    GameState.log.push(run.def.log(n));
+    if (this.ending) return;
+    this.ui.dialog([{ speaker: run.def.name, text: run.def.result(n) }]);
+    if (n >= 10) GameState.addMorale(5);
+  }
+
+  private floatText(x: number, y: number, text: string, color: string) {
+    const t = this.add.text(x, y, text, { fontFamily: FONT.pixel, fontSize: `${5 * K}px`, color, stroke: '#0b2233', strokeThickness: 2 * K })
+      .setOrigin(0.5, 1).setDepth(9999);
+    this.tweens.add({ targets: t, y: y - 10 * K, alpha: 0, delay: 400, duration: 700, onComplete: () => t.destroy() });
   }
 
   /** Full-screen chart ([M]). Not while a dialog, the binoculars or the trip end is on screen. */
@@ -645,9 +1170,15 @@ const tileX = (x: number) => x * TILE + TILE / 2;
 /** Feet position for a character standing on tile row y. */
 const tileY = (y: number) => y * TILE + TILE - 2 * K;
 
-function rollSpecies(odds: Partial<Record<Species, number>>): Species | null {
+function rollSpecies(odds: Partial<Record<Species, number>>, boost = 1): Species | null {
   for (const [sp, p] of Phaser.Utils.Array.Shuffle(Object.entries(odds))) {
-    if (Math.random() < (p ?? 0)) return sp as Species;
+    if (Math.random() < Math.min(0.9, (p ?? 0) * boost)) return sp as Species;
   }
   return null;
+}
+
+/** The most likely species here; Bigg's if this spot has none listed (they turn up everywhere). */
+function likeliestSpecies(odds: Partial<Record<Species, number>>): Species {
+  const best = Object.entries(odds).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))[0];
+  return (best?.[0] as Species) ?? 'biggs';
 }

@@ -6,12 +6,14 @@ import { CHART_H, CHART_W, snapToWater, toChart, type Pt } from '../map/chart';
 import { CHART_KEY } from '../art/chartArt';
 import { CLOSEUP_PX } from '../art/whaleArt';
 import { GameState } from '../state/GameState';
-import { panel, toast } from '../ui/widgets';
+import { makeButton, panel, toast } from '../ui/widgets';
 import { fitToDesign } from '../ui/fit';
 
 export interface DialogLine {
   speaker?: string;
   text: string;
+  /** A big star pops up and shrinks onto the first ⭐ in the text (sass star!). */
+  starBurst?: boolean;
 }
 
 /**
@@ -28,6 +30,7 @@ export class UIScene extends Phaser.Scene {
   busy = false;
 
   private hudText!: Phaser.GameObjects.Text;
+  banner!: Phaser.GameObjects.Text;
   private prompt!: Phaser.GameObjects.Text;
   private holdBar!: Phaser.GameObjects.Rectangle;
   private holdBarBg!: Phaser.GameObjects.Rectangle;
@@ -49,6 +52,7 @@ export class UIScene extends Phaser.Scene {
     this.drawMinimap();
 
     this.prompt = this.add.text(width / 2, 380, '', { ...TEXT.h2, fontSize: '14px' }).setOrigin(0.5);
+    this.banner = this.add.text(width / 2, 48, '', { ...TEXT.h2, fontSize: '16px', color: '#f2b134' }).setOrigin(0.5).setVisible(false);
     this.holdBarBg = this.add.rectangle(width / 2, 404, 160, 10, 0x000000, 0.6).setVisible(false);
     this.holdBar = this.add.rectangle(width / 2 - 80, 404, 0, 10, PALETTE.uiAccent).setOrigin(0, 0.5).setVisible(false);
 
@@ -73,7 +77,7 @@ export class UIScene extends Phaser.Scene {
     const mins = String(GameState.timeLeft % 60).padStart(2, '0');
     const loc = LOCATIONS.find((l) => l.key === GameState.locationKey);
     this.hudText.setText(
-      `${hrs}:${mins} LEFT   NEAR ${loc?.name.toUpperCase() ?? '?'}   GUESTS ${GameState.passengerHappiness}   CAPT ${GameState.captainMorale}   PTS ${GameState.score}`,
+      `${hrs}:${mins} LEFT   NEAR ${loc?.name.toUpperCase() ?? '?'}   GUESTS ${GameState.passengerHappiness}   CAPT ${GameState.captainMorale}   PTS ${GameState.score}${GameState.stars ? ` ⭐${GameState.stars}` : ''}`,
     );
     this.updateMinimap();
   }
@@ -124,6 +128,62 @@ export class UIScene extends Phaser.Scene {
     // the boat: a little arrow pointing where we're heading
     const b = toScreen(pos.chart);
     drawBoatArrow(g, b.x, b.y, pos.heading, 7);
+  }
+
+  /**
+   * A pop-up announcement in the middle of the screen (dims the game behind it), with
+   * buttons side by side. Click a button, or pick with ←/→ and confirm with Enter/E/Space.
+   * Resolves with the chosen index.
+   */
+  popup(title: string, text: string, choices: string[]): Promise<number> {
+    this.busy = true;
+    this.setPrompt(null);
+    const w = 600, h = 280;
+    const cx = GAME_WIDTH / 2, cy = GAME_HEIGHT / 2 - 10;
+    const dim = this.add.rectangle(-GAME_WIDTH, -GAME_HEIGHT, GAME_WIDTH * 3, GAME_HEIGHT * 3, 0x000000, 0.55).setOrigin(0).setInteractive().setDepth(19999);
+    const parts: Phaser.GameObjects.GameObject[] = [
+      panel(this, -w / 2, -h / 2, w, h),
+      this.add.text(0, -h / 2 + 44, title, { ...TEXT.h2, fontSize: '17px', color: '#f2b134', align: 'center' }).setOrigin(0.5),
+      this.add.text(0, -h / 2 + 76, text, { ...TEXT.body, fontSize: '12px', align: 'center', lineSpacing: 10, wordWrap: { width: w - 70 } }).setOrigin(0.5, 0),
+    ];
+    let sel = 0;
+    let done = false;
+    const bw = (w - 60) / choices.length - 10;
+    const buttons = choices.map((label, i) => {
+      const bx = -w / 2 + 30 + (bw + 10) * i + bw / 2 + 5;
+      return makeButton(this, bx, h / 2 - 44, label, () => finish(i), bw);
+    });
+    const box = this.add.container(cx, cy, [...parts, ...buttons]).setDepth(20000).setScale(0.6).setAlpha(0);
+    this.tweens.add({ targets: box, scale: 1, alpha: 1, duration: 220, ease: 'Back.easeOut' });
+
+    const highlight = () => buttons.forEach((b, i) =>
+      (b.list[0] as Phaser.GameObjects.Rectangle).setFillStyle(i === sel ? 0xffd36b : PALETTE.uiAccent).setStrokeStyle(4, i === sel ? 0xffffff : PALETTE.uiPanel));
+    highlight();
+    buttons.forEach((b, i) => (b.list[0] as Phaser.GameObjects.Rectangle).on('pointerover', () => { sel = i; highlight(); }));
+
+    const openedAt = this.time.now;
+    let resolveFn: (n: number) => void = () => {};
+    const finish = (i: number) => {
+      if (done) return;
+      done = true;
+      this.input.keyboard!.off('keydown', onKey);
+      this.tweens.add({ targets: box, scale: 0.8, alpha: 0, duration: 140, onComplete: () => { box.destroy(); dim.destroy(); } });
+      this.time.delayedCall(150, () => (this.busy = false));
+      resolveFn(i);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (this.time.now - openedAt < 250) return;
+      if (e.key === 'ArrowLeft' || e.key === 'a') { sel = (sel + choices.length - 1) % choices.length; highlight(); }
+      else if (e.key === 'ArrowRight' || e.key === 'd') { sel = (sel + 1) % choices.length; highlight(); }
+      else if (e.key === 'Enter' || e.key === 'e' || e.key === ' ') finish(sel);
+    };
+    this.input.keyboard!.on('keydown', onKey);
+    return new Promise((resolve) => (resolveFn = resolve));
+  }
+
+  /** Big status line under the HUD (mini-game score and countdown). */
+  setBanner(text: string | null) {
+    this.banner.setVisible(!!text).setText(text ?? '');
   }
 
   setPrompt(text: string | null) {
@@ -195,6 +255,7 @@ export class UIScene extends Phaser.Scene {
         const line = lines[i];
         speaker.setText(line.speaker ?? '');
         body.setText(line.text);
+        if (line.starBurst) objs.push(...this.starBurst(body, boxY));
         if (i === lines.length - 1 && choices?.length) {
           // Shrink the question text area and list choices below it.
           body.setFontSize(12);
@@ -241,6 +302,39 @@ export class UIScene extends Phaser.Scene {
       hit.on('pointerdown', () => { if (!choiceTexts.length && this.time.now - openedAt > 200) advance(); });
       showLine();
     });
+  }
+
+  /**
+   * Sass star: a big ⭐ pops up over the dialog box, then shrinks onto the small ⭐ in
+   * the text, fading out as it lands so the small one is what's left.
+   */
+  private starBurst(body: Phaser.GameObjects.Text, boxY: number): Phaser.GameObjects.GameObject[] {
+    const lines = body.text.split('\n');
+    const row = lines.findIndex((l) => l.includes('⭐'));
+    if (row < 0) return [];
+    // Measure where the small star sits: width of the text before it on its line, and its line's middle.
+    const style = { fontFamily: body.style.fontFamily, fontSize: body.style.fontSize as string };
+    const probe = this.add.text(0, 0, lines[row].slice(0, lines[row].indexOf('⭐')), style).setVisible(false);
+    const star = this.add.text(0, 0, '⭐', style).setVisible(false);
+    const above = this.add.text(0, 0, lines.slice(0, row + 1).join('\n'), { ...style, lineSpacing: body.lineSpacing }).setVisible(false);
+    const tx = body.x + probe.width + star.width / 2;
+    const ty = body.y + above.height - star.height / 2;
+    const small = star.height;
+    [probe, star, above].forEach((o) => o.destroy());
+
+    const BIG = 96;
+    const big = this.add.text(GAME_WIDTH / 2, boxY + 80, '⭐', { ...style, fontSize: `${BIG}px` }).setOrigin(0.5).setDepth(10).setScale(0.2);
+    big.once(Phaser.GameObjects.Events.DESTROY, () => this.tweens.killTweensOf(big));
+    this.tweens.chain({
+      targets: big,
+      tweens: [
+        { scale: 1, duration: 260, ease: 'Back.easeOut' },
+        { scale: 1, duration: 350 },
+        { x: tx, y: ty, scale: small / big.height, alpha: 0, duration: 650, ease: 'Quad.easeIn' },
+      ],
+      onComplete: () => big.active && big.destroy(),
+    });
+    return [big];
   }
 }
 

@@ -61,10 +61,53 @@ export function findTiles(ch: string): { x: number; y: number }[] {
   return out;
 }
 
+/** Layout characters guests may walk through: open deck, cabin carpet, doorways, the head. */
+export const GUEST_PASSABLE = '.cDh';
+
+/**
+ * Shortest 4-way tile path from `from` to `to` (both included), through tiles whose
+ * layout character is in `passable`. The start and goal may be anything (a bench seat),
+ * so a seated guest can stand up and sit back down. Returns null if there is no way.
+ */
+export function findPath(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  passable = GUEST_PASSABLE,
+): { x: number; y: number }[] | null {
+  const W = Math.max(...BOAT_LAYOUT.map((r) => r.length));
+  const H = BOAT_LAYOUT.length;
+  const key = (x: number, y: number) => y * W + x;
+  const prev = new Map<number, number>([[key(from.x, from.y), -1]]);
+  const queue = [from];
+  for (let i = 0; i < queue.length; i++) {
+    const c = queue[i];
+    if (c.x === to.x && c.y === to.y) {
+      const path: { x: number; y: number }[] = [];
+      for (let k = key(c.x, c.y); k !== -1; k = prev.get(k)!) path.unshift({ x: k % W, y: Math.floor(k / W) });
+      return path;
+    }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = c.x + dx, ny = c.y + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H || prev.has(key(nx, ny))) continue;
+      const isGoal = nx === to.x && ny === to.y;
+      if (!isGoal && !passable.includes(BOAT_LAYOUT[ny][nx] ?? ' ')) continue;
+      prev.set(key(nx, ny), key(c.x, c.y));
+      queue.push({ x: nx, y: ny });
+    }
+  }
+  return null;
+}
+
+/** Layout character at a tile (' ' outside the grid). */
+export const layoutAt = (x: number, y: number) => BOAT_LAYOUT[y]?.[x] ?? ' ';
+
 /** Key spots (tile coords) for props and characters. */
 export const SPOTS = {
   samStart: { x: 33, y: 7 },
   binoculars: { x: 37, y: 6 }, // bow naturalist station
   toilet: { x: 7, y: 3 }, // in the head
+  blanketBasket: { x: 27, y: 9 }, // bottom-right corner of the cabin, by the starboard door
+  binocularCrate: { x: 12, y: 6 }, // loaner binoculars on the right edge of the snack bar counter
+  binocularReach: { x: 12, y: 5 }, // where Sam stands to grab them: just above the counter
   captain: { x: 29, y: 4 }, // at the helm, facing the console
 };

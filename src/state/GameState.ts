@@ -10,6 +10,8 @@ export interface Photo {
   quality: number;
   identifiedAs?: string;
   correct?: boolean;
+  /** Orcas: whether the family (matriline) was matched first. */
+  familyCorrect?: boolean;
 }
 
 class GameStateImpl {
@@ -24,6 +26,8 @@ class GameStateImpl {
   /** 0..100 */
   captainMorale = 70;
   score = 0;
+  /** Sass stars: one per sassy (but correct) answer to a guest. */
+  stars = 0;
   log: string[] = [];
 
   reset() {
@@ -34,6 +38,7 @@ class GameStateImpl {
     this.passengerHappiness = 70;
     this.captainMorale = 70;
     this.score = 0;
+    this.stars = 0;
     this.log = [];
   }
 

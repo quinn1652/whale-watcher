@@ -405,6 +405,24 @@ function makeWildlife(scene: Phaser.Scene) {
   });
 }
 
+/** A folded blanket: banded body, a fold line, and plaid stripes. */
+function foldedBlanket(ctx: Ctx, x: number, y: number, w: number, h: number, colors = ['#8e2430', '#b23340', '#cf4a56'], stripe = '#f0d77f') {
+  shadedRect(ctx, x, y, w, h, colors, 1);
+  px(ctx, colors[2], x + 1, y + 1, w - 2, 1); // lit top edge
+  px(ctx, colors[0], x, y + Math.floor(h / 2), w, 1); // fold
+  for (let sx = x + 3; sx < x + w - 1; sx += 5) px(ctx, stripe, sx, y + 1, 1, h - 2);
+}
+
+/** A small pair of handheld binoculars (14x9) with lens glints. */
+function handBinos(ctx: Ctx, x: number, y: number) {
+  const body = ['#0d0f12', '#22262c', '#3a4048', '#59616c'];
+  shadedRect(ctx, x, y + 1, 6, 8, body, 1);
+  shadedRect(ctx, x + 8, y + 1, 6, 8, body, 1);
+  px(ctx, '#2b3038', x + 5, y + 3, 4, 3); // bridge
+  px(ctx, '#7fb6d8', x + 1, y + 6, 4, 2); px(ctx, '#7fb6d8', x + 9, y + 6, 4, 2); // lenses
+  px(ctx, '#e8f6fd', x + 1, y + 6, 1, 1); px(ctx, '#e8f6fd', x + 9, y + 6, 1, 1);
+}
+
 function makeProps(scene: Phaser.Scene) {
   canvasTexture(scene, 'puke', 28, 16, (ctx) => {
     ditherEllipse(ctx, 14, 8, 13, 7, ['#5f7f22', '#7a9a33', '#9bbf4a', '#c4dd6e']);
@@ -452,6 +470,62 @@ function makeProps(scene: Phaser.Scene) {
   bubble('bubble-!', (ctx) => {
     const c = '#e67e22';
     px(ctx, c, 9, 3, 3, 8); px(ctx, c, 9, 13, 3, 2);
+  });
+  // "I'm cold": a folded red plaid blanket.
+  bubble('bubble-blanket', (ctx) => foldedBlanket(ctx, 4, 4, 12, 9));
+
+  // Folded blanket Sam carries over her head. 16x12
+  canvasTexture(scene, 'blanket', 16, 12, (ctx) => {
+    foldedBlanket(ctx, 1, 1, 14, 10);
+    outline(ctx, 0, 0, 16, 12);
+  });
+
+  // Blanket draped over a guest's shoulders (drawn over the character). 24x20
+  canvasTexture(scene, 'blanket-worn', 24, 20, (ctx) => {
+    for (let y = 0; y < 18; y++) {
+      // narrow at the shoulders, wider and longer at the hem
+      const half = Math.min(11, 7 + y * 0.5);
+      for (let x = Math.round(12 - half); x < Math.round(12 + half); x++) {
+        const stripe = (x % 6 === 1) || (y % 6 === 2);
+        const shade = y < 2 ? 2 : x < 12 - half + 2 ? 0 : 1; // lit top, shadowed left edge
+        px(ctx, stripe ? ['#e2c46a', '#f0d77f', '#f8e7a8'][shade] : ['#8e2430', '#b23340', '#cf4a56'][shade], x, y + 1);
+      }
+    }
+    outline(ctx, 0, 0, 24, 20);
+  });
+
+  // Binocular rush: a bubble asking for binoculars, the pair Sam carries, the pair a guest
+  // wears on a neck strap, and the loaner crate on the snack bar counter.
+  bubble('bubble-binos', (ctx) => handBinos(ctx, 3, 5));
+  canvasTexture(scene, 'binos', 16, 12, (ctx) => {
+    handBinos(ctx, 1, 1);
+    outline(ctx, 0, 0, 16, 12);
+  });
+  canvasTexture(scene, 'binos-worn', 18, 22, (ctx) => {
+    for (let i = 0; i < 9; i++) { px(ctx, '#2b2f36', 3 + Math.floor(i * 0.5), i, 1, 1); px(ctx, '#2b2f36', 14 - Math.floor(i * 0.5), i, 1, 1); } // strap
+    handBinos(ctx, 2, 9);
+    outline(ctx, 0, 0, 18, 22);
+  });
+  canvasTexture(scene, 'binos-crate', 34, 28, (ctx) => {
+    handBinos(ctx, 3, 1);
+    handBinos(ctx, 16, 2);
+    shadedRect(ctx, 1, 10, 32, 16, ['#5a3b22', '#7a5230', '#99683e', '#b8834f'], 1); // crate
+    px(ctx, '#5a3b22', 1, 17, 32, 1); // slat
+    px(ctx, '#d9b77e', 2, 10, 30, 2); // rim
+    px(ctx, '#f2e6c8', 11, 19, 12, 5); // "LOANER" tag
+    px(ctx, '#7a5230', 13, 21, 8, 1);
+    outline(ctx, 0, 0, 34, 28);
+  });
+
+  // Wicker basket of blankets for the blanket run. 32x30
+  canvasTexture(scene, 'basket', 32, 30, (ctx) => {
+    foldedBlanket(ctx, 5, 2, 22, 7, ['#2c5d8f', '#3b78b0', '#5a96c9'], '#dfe8f0'); // blue one on top
+    foldedBlanket(ctx, 3, 7, 26, 7); // red plaid underneath
+    shadedRect(ctx, 2, 13, 28, 15, ['#7a5530', '#9c7040', '#b98a52', '#d2a76a'], 2); // basket
+    for (let x = 4; x < 29; x += 4) px(ctx, '#7a5530', x, 15, 1, 12); // weave
+    for (let y = 17; y < 27; y += 3) px(ctx, '#c79b5e', 3, y, 26, 1);
+    px(ctx, '#e0bb7d', 2, 13, 28, 2); // rim
+    outline(ctx, 0, 0, 32, 30);
   });
 }
 

@@ -268,10 +268,28 @@ export async function photo(browser, base) {
 
   await page.evaluate(scene(`const w = s.whales.find((w) => w.mode === 'under') ?? s.whales[1]; w.mode = 'under'; w.c > 0; s.surface(w, 'breach');`));
   await sleep(800);
+  const plain = await page.evaluate(scene(`return s.whales.filter((w) => w.mode === 'breach').map((w) => w.img.texture.key);`));
+  check(plain.length > 0 && plain.every((k) => !k.endsWith('-floyd')), `other whales breach without one (${plain.join(', ')})`);
   await shot(page, 'photo-breach');
   await page.evaluate(scene(`const w = s.whales.filter((w) => w.mode === 'under').sort((a, b) => b.c - a.c)[0] ?? s.whales[0]; w.mode = 'under'; s.surface(w, 'spyhop');`));
   await sleep(1600);
   await shot(page, 'photo-spyhop');
+  await page.close();
+
+  // Jack breaches with a Pink Floyd; nobody else does.
+  page = await openPage(browser, base, '?scene=Photo&whaleId=T137A');
+  await sleep(500);
+  await page.evaluate(scene(`const w = s.whales[0]; w.mode = 'under'; s.surface(w, 'breach');`));
+  await sleep(700);
+  const jack = await page.evaluate(scene(`const w = s.whales[0]; return { key: w.img.texture.key, x: w.img.x, y: w.img.y };`));
+  check(jack.key.endsWith('-floyd'), `Jack breaches with his Pink Floyd (${jack.key})`);
+  await shot(page, 'photo-jack-floyd');
+  await page.mouse.move(jack.x, jack.y);
+  await page.mouse.click(jack.x, jack.y);
+  await sleep(200);
+  const log = await page.evaluate(`window.__game.scene.getScene('Photo').whales[0].bonusTaken`);
+  check(log, 'a shot of it counts as a behavior shot');
+  await shot(page, 'photo-jack-floyd-shot');
   await page.close();
 
   // Bigg's hunt (seal) at a spot with seals and eagles.
@@ -293,5 +311,329 @@ export async function photo(browser, base) {
   const kinds = await page.evaluate(scene(`return [...new Set(s.critters.map((c) => c.kind))];`));
   check(['gull', 'seal', 'porpoise', 'puffin'].every((k) => kinds.includes(k)), `wildlife renders (${kinds.join(', ')})`);
   await shot(page, 'photo-lunge-wildlife');
+  await page.close();
+}
+
+/** Guests wander the deck on real paths, and a seasick stroll ends in a puddle to mop. */
+export async function guests(browser, base) {
+  const page = await openPage(browser, base, '?scene=Boat');
+  const boat = (fn) => page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); ${fn} })()`);
+  await sleep(1500);
+  // Clear the random events so only the guests we send are moving.
+  await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.guests.forEach((g) => b.sendHome(g));
+    b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28); b.cameras.main.setZoom(1);`);
+
+  const starts = JSON.parse(await boat(`
+    const sent = [0, 1, 2].map(() => b.startStroll(false)).filter(Boolean);
+    return JSON.stringify(sent.map((g) => ({ i: b.guests.indexOf(g), x: g.sprite.x, y: g.sprite.y })));`));
+  check(starts.length >= 2, `guests set off on strolls (${starts.length})`);
+
+  // Sample walkers: the tile under their feet must never be a wall, rail, console or counter.
+  // (Seats are fine: seated guests stand up from them.)
+  let bad = 0, samples = 0, moved = 0;
+  for (let t = 0; t < 40; t++) {
+    await sleep(100);
+    const r = JSON.parse(await boat(`
+      const layer = b.children.list.find((c) => c.type === 'TilemapLayer');
+      let bad = 0, n = 0;
+      for (const g of b.guests) {
+        if (g.mode !== 'walking') continue;
+        n++;
+        const tile = layer.getTileAtWorldXY(g.sprite.x, g.sprite.y - 1);
+        if (!tile || [1, 2, 8, 9].includes(tile.index)) bad++;
+      }
+      return JSON.stringify({ bad, n });`));
+    bad += r.bad; samples += r.n;
+    if (t === 15) await shot(page, 'guests-stroll');
+  }
+  for (const s of starts) {
+    const p = JSON.parse(await boat(`const g = b.guests[${s.i}]; return JSON.stringify({ x: g.sprite.x, y: g.sprite.y });`));
+    if (Math.hypot(p.x - s.x, p.y - s.y) > 32) moved++;
+  }
+  check(moved >= 1, `strolling guests actually move (${moved} of ${starts.length})`);
+  check(samples > 0 && bad === 0, `walkers stay on walkable tiles (${bad} bad of ${samples} samples)`);
+
+  // Strolls end: everyone gets home eventually.
+  let home = false;
+  for (let t = 0; t < 70 && !home; t++) {
+    await sleep(500);
+    home = await boat(`return b.guests.every((g) => g.mode === 'home');`);
+  }
+  const modes = await boat(`return b.guests.filter((g) => g.mode !== 'home').map((g) => g.mode + ':' + g.path.length + '@' + g.tile.x + ',' + g.tile.y + '->' + g.home.tile.x + ',' + g.home.tile.y).join(' ');`);
+  check(home, `strolling guests return to their spots${home ? '' : ` (still out: ${modes})`}`);
+
+  // A seasick stroll: the guest walks a bit, then puddle appears near them.
+  const before = await boat(`b.messes.forEach((m) => m.destroy()); b.messes = []; return 0;`);
+  const sick = JSON.parse(await boat(`
+    const g = b.startStroll(true);
+    return JSON.stringify(g ? { i: b.guests.indexOf(g), x: g.sprite.x, y: g.sprite.y } : null);`));
+  check(!!sick, 'a guest can head off seasick');
+  let puke = null;
+  for (let t = 0; t < 60 && !puke && sick; t++) {
+    await sleep(200);
+    puke = JSON.parse(await boat(`
+      if (!b.messes.length) return 'null';
+      const g = b.guests[${sick.i}], m = b.messes[0];
+      return JSON.stringify({ mx: m.x, my: m.y, gx: g.sprite.x, gy: g.sprite.y, tinted: g.sprite.isTinted });`));
+    if (t === 4) await shot(page, 'guests-queasy');
+  }
+  check(!!puke && before === 0, 'the seasick guest pukes mid-stroll');
+  if (puke) {
+    check(Math.hypot(puke.gx - sick.x, puke.gy - sick.y) > 16, 'they had walked away from their spot first');
+    check(Math.hypot(puke.mx - puke.gx, puke.my - puke.gy) < 48, `the puddle is at their feet (${Math.round(Math.hypot(puke.mx - puke.gx, puke.my - puke.gy))}px)`);
+    check(puke.tinted, 'the sick guest looks green');
+    // Close-up mid-heave: center the camera (which follows Sam) just above the guest.
+    await boat(`b.sam.body.enable = false; b.sam.setPosition(${puke.gx}, ${puke.gy} + 40); b.cameras.main.setZoom(3);`);
+    await sleep(150);
+    await shot(page, 'guests-vomit');
+    await boat(`b.cameras.main.setZoom(1); b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28); b.sam.body.enable = true;`);
+    await sleep(1200);
+    await shot(page, 'guests-puke');
+  }
+  await page.close();
+}
+
+/** ID guide in two steps: family (orcas only), then the individual among its relatives. */
+export async function identify(browser, base) {
+  const scene = (fn) => `(() => { const s = window.__game.scene.getScene('Identify'); ${fn} })()`;
+  const texts = () => scene(`return s.children.list.filter((c) => c.type === 'Text').map((c) => c.text).join(' | ');`);
+
+  // Right family, right whale.
+  let page = await openPage(browser, base, '?scene=Identify&whaleId=J26&quality=0.9');
+  await sleep(1200);
+  await shot(page, 'identify-family');
+  let st = await page.evaluate(scene(`return { fam: s.familyCards.map((c) => c.key), whales: s.whaleCards.length, group: s.whale.catalog.group };`));
+  check(st.fam.length === 4 && st.fam.includes(st.group) && st.whales === 0, `orcas start with the family step (${st.fam.join(', ')}; right: ${st.group})`);
+  let card = await page.evaluate(scene(`return s.familyCards.find((c) => c.key === s.whale.catalog.group);`));
+  await page.mouse.click(card.x, card.y);
+  await sleep(300);
+  check((await page.evaluate(texts())).includes('YES!'), 'picking the right family says so');
+  await shot(page, 'identify-family-answer');
+  await page.mouse.click(960 - 150, 505);
+  await sleep(500);
+  st = await page.evaluate(scene(`
+    const g = window.__game.scene.getScene('Identify').whale.catalog.group;
+    return { ids: s.whaleCards.map((c) => c.id), fam: s.familyCards.length,
+      relatives: s.whaleCards.filter((c) => c.id !== s.whale.id).length, group: g };`));
+  check(st.ids.length === 3 && st.ids.includes('J26'), `step 2 shows the whale among 3 cards (${st.ids.join(', ')})`);
+  await shot(page, 'identify-whale');
+  card = await page.evaluate(scene(`return s.whaleCards.find((c) => c.id === s.whale.id);`));
+  await page.mouse.click(card.x, card.y);
+  await sleep(300);
+  check((await page.evaluate(texts())).includes("YES! That's J26"), 'picking the right whale reveals it');
+  await shot(page, 'identify-reveal');
+  await page.close();
+
+  // Wrong family: told the right one, and step 2 is still that family.
+  page = await openPage(browser, base, '?scene=Identify&whaleId=T137A&quality=0.8');
+  await sleep(1200);
+  card = await page.evaluate(scene(`return s.familyCards.find((c) => c.key !== s.whale.catalog.group);`));
+  await page.mouse.click(card.x, card.y);
+  await sleep(300);
+  check((await page.evaluate(texts())).includes('NOT QUITE: this whale is one of the T137s'), 'a wrong family gets corrected');
+  await page.mouse.click(960 - 150, 505);
+  await sleep(500);
+  st = await page.evaluate(scene(`return s.whaleCards.map((c) => c.id);`));
+  check(st.includes('T137A') && st.filter((id) => /^T137/.test(id)).length >= 2, `step 2 is Jack among his family (${st.join(', ')})`);
+  await shot(page, 'identify-jack-family');
+  await page.close();
+
+  // Humpbacks don't live in matrilines: straight to the individual.
+  page = await openPage(browser, base, '?scene=Identify&whaleId=BCY0324&quality=0.9');
+  await sleep(1200);
+  st = await page.evaluate(scene(`return { fam: s.familyCards.length, whales: s.whaleCards.length };`));
+  check(st.fam === 0 && st.whales === 3, `humpbacks skip the family step (${JSON.stringify(st)})`);
+  await page.close();
+}
+
+/** Guest questions: a correct and a sassy answer every time, shuffled; sass earns a star. */
+export async function questions(browser, base) {
+  const page = await openPage(browser, base, '?scene=Boat');
+  const boat = (fn) => page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); ${fn} })()`);
+  await sleep(1500);
+  await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {};`);
+  const ask = () => boat(`b.guestAsks(); const g = b.guests.find((g) => g.question); b.answerGuest(g); return null;`);
+  const choose = async (kind) => {
+    const order = await boat(`return b.answerOrder;`);
+    for (let i = 0; i < order.indexOf(kind); i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await sleep(300);
+    return order;
+  };
+  const gs = () => boat(`return { kind: b.lastAnswer, busy: b.ui.busy };`);
+
+  const orders = [];
+  const results = [];
+  for (const kind of ['sassy', 'correct', 'sassy', 'correct', 'sassy', 'correct']) {
+    await ask();
+    await sleep(400);
+    const before = await page.evaluate(`(() => { const t = window.__game.scene.getScene('UI').hudText.text; return t; })()`);
+    orders.push((await choose(kind)).join(','));
+    if (kind === 'sassy' && results.length === 0) {
+      // The sass star pops up big, then shrinks onto the small ⭐ in the text.
+      const bigStars = () => page.evaluate(`window.__game.scene.getScene('UI').children.list.filter((c) => c.type === 'Text' && c.text === '⭐' && c.style.fontSize === '96px').map((c) => c.scale)`);
+      const early = await bigStars();
+      await shot(page, 'question-star-big');
+      await sleep(550);
+      await shot(page, 'question-star-shrinking');
+      await sleep(900);
+      const late = await bigStars();
+      await shot(page, 'question-star-landed');
+      check(early.length === 1 && early[0] > 0.5, `a big sass star pops up (scale ${early[0]?.toFixed(2)})`);
+      check(late.length === 0, 'it shrinks away, leaving the small star');
+    }
+    const after = await page.evaluate(`window.__game.scene.getScene('UI').hudText.text`);
+    results.push({ kind, got: (await gs()).kind, before, after });
+    await page.keyboard.press('Enter'); // close the reaction
+    await sleep(300);
+  }
+  check(orders.every((o) => o.split(',').sort().join() === 'correct,sassy'), 'every question offers a correct and a sassy answer');
+  check(new Set(orders).size >= 2, `the order is mixed (${[...new Set(orders)].join(' / ')})`);
+  check(results.every((r) => r.got === r.kind), 'the picked answer is the one scored');
+
+  const pts = (t) => Number(t.match(/PTS (\d+)/)[1]);
+  const stars = (t) => Number(t.match(/⭐(\d+)/)?.[1] ?? 0);
+  const bad = results.filter((r) => {
+    const dp = pts(r.after) - pts(r.before), ds = stars(r.after) - stars(r.before);
+    return r.kind === 'sassy' ? dp !== 1 || ds !== 1 : dp !== 1 || ds !== 0;
+  });
+  check(bad.length === 0, `correct = +1 point, sassy = +1 point and a star${bad.length ? ` (${JSON.stringify(bad)})` : ''}`);
+  await shot(page, 'question-hud-stars');
+  await page.close();
+}
+
+/**
+ * Mini-games (blanket run, binocular rush): each trip offers both, one per whale dive, as a
+ * pop-up. While one is on the regular game is frozen; requests wait for Sam; a whale splash
+ * goes off in the first 3 s; Sam carries up to 3 at a time.
+ */
+export async function minigames(browser, base) {
+  const page = await openPage(browser, base, '?scene=Boat');
+  const boat = (fn) => page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); ${fn} })()`);
+  await sleep(1500);
+  await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {};`);
+  const dive = () => boat(`b.startEncounter('srkw', 'port'); b.endEncounter();`);
+
+  // Dive 1: decline. Dive 2: accept the other game. Dive 3: nothing left to offer.
+  await dive();
+  await sleep(3200);
+  const first = await boat(`return b.ui.busy ? b.miniGamesLeft.length : -1;`);
+  check(first === 1, 'the first whale dive offers a mini-game in a pop-up');
+  await shot(page, 'minigame-popup-1');
+  await page.keyboard.press('ArrowRight'); await sleep(100);
+  await page.keyboard.press('Enter'); await sleep(500);
+  check(await boat(`return !b.miniGame && !b.ui.busy;`), '"I don\'t care about them" closes it and nothing starts');
+
+  await dive();
+  await sleep(3200);
+  await shot(page, 'minigame-popup-2');
+  await page.keyboard.press('Enter'); await sleep(400);
+  const kind1 = await boat(`return b.miniGame?.kind ?? null;`);
+  check(!!kind1, `the second dive offers the other game, and accepting starts it (${kind1})`);
+  await boat(`b.endMiniGame();`); await sleep(300);
+  await page.keyboard.press('Enter'); await sleep(400);
+  await dive();
+  await sleep(3200);
+  check(await boat(`return !b.ui.busy && !b.miniGame;`), 'a third dive offers nothing: two mini-games per trip');
+
+  for (const kind of ['blankets', 'binoculars']) {
+    await boat(`b.startMiniGame('${kind}');`);
+    await sleep(200);
+    let st = JSON.parse(await boat(`return JSON.stringify({ kind: b.miniGame.kind, asks: b.guests.filter((g) => g.wants).length, src: b.miniGame.def.source });`));
+    check(st.kind === kind && st.asks >= 3, `${kind}: starts with 3 guests asking (${st.asks})`);
+    const t0 = await page.evaluate(`window.__state.minutes`);
+
+    // Requests wait for Sam: after 7 s nobody has given up.
+    const before = await boat(`return b.guests.filter((g) => g.wants).map((g) => b.guests.indexOf(g));`);
+    await sleep(3000);
+    const splash = await boat(`return b.miniGame.splashAt ?? null;`);
+    check(splash !== null && splash <= 3000, `${kind}: a whale splash goes off in the first 3 s (${splash} ms)`);
+    await sleep(4000);
+    const still = await boat(`return b.guests.filter((g) => g.wants).map((g) => b.guests.indexOf(g));`);
+    const outside = await boat(`return b.guests.filter((g) => g.wants && !b.guestInside(g)).length;`);
+    check(outside === 0 && still.length >= 3, `${kind}: only guests inside the cabin ask (${still.length} asking, ${outside} outside)`);
+    check(before.every((i) => still.includes(i)), `${kind}: requests stay until Sam brings the item (${before.length} still waiting after 7 s)`);
+
+    const frozen = JSON.parse(await boat(`
+      b.sam.setPosition(b.captain.x, b.captain.y + 10);
+      const nearCaptain = b.nearestInteractable()?.label ?? null;
+      return JSON.stringify({ minutes: window.__state.minutes, nearCaptain });`));
+    check(frozen.minutes === t0 && frozen.nearCaptain === null, `${kind}: the regular game is frozen (clock ${t0} → ${frozen.minutes}, captain: ${frozen.nearCaptain})`);
+
+    // Hustle: 60% faster than normal walking.
+    await boat(`b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28);`);
+    await page.keyboard.down('ArrowRight'); await sleep(250);
+    const vx = await boat(`return b.sam.body.velocity.x;`);
+    await page.keyboard.up('ArrowRight');
+    check(Math.abs(vx - 75 * 2 * 1.6) < 1, `${kind}: Sam runs 60% faster (${vx} px/s)`);
+
+    // Grab 3 at the source, deliver 3.
+    // The pickup spot: the basket's own tile, or just above the counter for the binoculars.
+    await boat(`b.sam.setPosition(${st.src.x} * ${TILE} + 16, ${st.src.y} * ${TILE} + 28);`);
+    await sleep(150);
+    for (let i = 0; i < 3; i++) { await page.keyboard.press(' '); await sleep(120); }
+    const carrying = await boat(`return b.miniGame.carrying;`);
+    const canGrab = await boat(`return b.miniGameInteractables().some((i) => i.label.startsWith(b.miniGame.def.grab));`);
+    check(carrying === 3 && !canGrab, `${kind}: SPACE at the source grabs one per press, up to 3 (${carrying}, can grab more: ${canGrab})`);
+    await shot(page, `minigame-${kind}-carrying`);
+    for (let i = 0; i < 3; i++) {
+      await boat(`const g = b.guests.find((g) => g.wants); b.sam.setPosition(g.sprite.x, g.sprite.y + 8);`);
+      await sleep(150);
+      await page.keyboard.press('e');
+      await sleep(250);
+    }
+    st = JSON.parse(await boat(`return JSON.stringify({ delivered: b.miniGame.delivered, carrying: b.miniGame.carrying, gear: b.guests.filter((g) => g.gear['${kind}']).length, banner: b.ui.banner.text });`));
+    check(st.delivered === 3 && st.carrying === 0 && st.gear === 3, `${kind}: each delivery hands one off and the guest keeps it (${st.delivered} delivered, ${st.gear} wearing)`);
+    check(/ 3 +0:\d\d$/.test(st.banner), `${kind}: the banner shows the count and countdown ("${st.banner}")`);
+    await boat(`b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28); b.cameras.main.setZoom(1);`);
+    await sleep(500);
+    await shot(page, `minigame-${kind}-delivered`);
+    await boat(`b.cameras.main.setZoom(3);`);
+
+    await boat(`b.miniGame.endsAt = b.time.now + 300;`);
+    await sleep(800);
+    st = JSON.parse(await boat(`return JSON.stringify({ on: !!b.miniGame, asks: b.guests.filter((g) => g.wants).length, busy: b.ui.busy, banner: b.ui.banner.visible });`));
+    check(!st.on && st.asks === 0 && st.busy && !st.banner, `${kind}: ends on time, clears requests and reports`);
+    await shot(page, `minigame-${kind}-end`);
+    await page.keyboard.press('Enter');
+    await sleep(400);
+  }
+  await page.close();
+}
+
+/** Whale sightings: simulate whole trips minute by minute; every trip gets whales, most get several. */
+export async function sightings(browser, base) {
+  const page = await openPage(browser, base, '?scene=Boat');
+  await sleep(1500);
+  const r = await page.evaluate(() => {
+    const b = window.__game.scene.getScene('Boat');
+    const gs = window.__state;
+    b.scene.pause(); // the real clock stays out of it
+    b.endTrip = () => {};
+    const counts = [];
+    const firsts = [];
+    for (let trip = 0; trip < 40; trip++) {
+      gs.reset();
+      b.hadSighting = false; b.whalesOut = null; b.encounter = null;
+      let n = 0, busyUntil = -1, first = null;
+      while (gs.minutes < gs.tripLengthMinutes) {
+        if (gs.minutes < busyUntil) { gs.minutes++; continue; } // watching whales (~30 min encounter)
+        b.tickMinute();
+        if (b.whalesOut) {
+          n++; first ??= gs.minutes;
+          b.whalesOut = null; // spotted
+          busyUntil = gs.minutes + 35;
+        }
+      }
+      counts.push(n); firsts.push(first);
+    }
+    gs.reset();
+    return { counts, firsts };
+  });
+  const min = Math.min(...r.counts), avg = r.counts.reduce((a, c) => a + c, 0) / r.counts.length;
+  const lateFirst = Math.max(...r.firsts.map((f) => f ?? 999));
+  check(min >= 1, `every simulated trip has at least one sighting (fewest: ${min})`);
+  check(avg >= 2.5, `sightings are frequent (average ${avg.toFixed(1)} per trip over ${r.counts.length} trips)`);
+  check(lateFirst <= 0.3 * 240 + 10, `the first sighting comes by ~30% of the trip at the latest (latest first: minute ${lateFirst})`);
   await page.close();
 }

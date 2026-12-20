@@ -14,7 +14,7 @@ boat chores (puke, bathrooms, dumb questions, the captain's puns).
 npm run dev         # Vite dev server (port 8080, falls back if it's taken)
 npm run build       # type-check + production build (run before every commit)
 npm run verify      # headless-Chrome checks + screenshots in .shots/ (run it as its own command, see Workflow)
-npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo
+npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | questions | minigames | sightings
 npm run map:data    # re-download OSM coastline → src/data/coastline.json (rarely needed)
 ```
 

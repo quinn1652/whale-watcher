@@ -41,4 +41,5 @@ if (import.meta.env.DEV) {
   // map helpers for scripts/verify (route-in-water checks)
   void Promise.all([import('./data/geo'), import('./map/chart')]).then(([geo, chart]) => (w.__map = { ...geo, ...chart }));
   void Promise.all([import('./data/catalog'), import('./data/whales')]).then(([catalog, whales]) => (w.__catalog = { ...catalog, ...whales }));
+  void import('./state/GameState').then((m) => (w.__state = m.GameState));
 }

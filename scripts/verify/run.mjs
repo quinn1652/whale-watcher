@@ -21,6 +21,11 @@ const CHECKS = {
   dialog: checks.dialog,
   catalog: checks.catalog,
   photo: checks.photo,
+  guests: checks.guests,
+  identify: checks.identify,
+  questions: checks.questions,
+  minigames: checks.minigames,
+  sightings: checks.sightings,
 };
 
 const args = process.argv.slice(2);

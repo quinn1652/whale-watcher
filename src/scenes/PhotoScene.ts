@@ -25,6 +25,11 @@ import { toast } from '../ui/widgets';
  * close the whale is. The best shot of any whale goes to the Identify scene.
  */
 const SHOTS = 8;
+/**
+ * Whales that breach with a "Pink Floyd" (penis out). An in-joke for Sam, not from the
+ * ID guides, though it's a real (and much-photographed) male orca thing.
+ */
+const FLOYD_BREACHERS = new Set(['T137A']); // Jack
 const SESSION_MS = 45_000;
 const HORIZON = 300;
 const S = CLOSEUP_PX;
@@ -43,6 +48,8 @@ interface PhotoWhale {
   water: number;
   scale: number;
   side: WhaleTex;
+  /** Breach texture, if it differs from `side` (Jack's Pink Floyd). */
+  breachTex?: WhaleTex;
   up: { key: string; w: number; h: number; originX: number; originY: number };
   img: Phaser.GameObjects.Image;
   foam: Phaser.GameObjects.Image;
@@ -150,6 +157,7 @@ export class PhotoScene extends Phaser.Scene {
       const scale = Math.round((0.3 + 0.42 * c) * size * 20) / 20;
       const side = whaleTexture(this, p.id, p.species, p.features, scale);
       const up = uprightWhaleTexture(this, side);
+      const breachTex = FLOYD_BREACHERS.has(p.id) ? whaleTexture(this, p.id, p.species, p.features, scale, 1, true) : undefined;
       const spread = 480 / Math.max(1, members.length - 1);
       const x0 = members.length === 1 ? 420 : 200 + i * spread + Phaser.Math.Between(-40, 40);
       const x = dir === 1 ? x0 : GAME_WIDTH - x0;
@@ -157,7 +165,7 @@ export class PhotoScene extends Phaser.Scene {
       const img = this.add.image(x, water + 300, side.key).setScale(S).setVisible(false).setFlipX(dir === 1).setDepth(c * 100);
       const foam = this.add.image(x, water, splashTexture(this, 34 * scale, 4 * scale + 2)).setOrigin(0.5, 0.7).setScale(S).setAlpha(0).setDepth(c * 100 + 0.5);
       this.whales.push({
-        profile: p, c, water, scale, side, up, img, foam, x, dir, speed: Phaser.Math.FloatBetween(5, 9) * (0.6 + c * 0.6),
+        profile: p, c, water, scale, side, breachTex, up, img, foam, x, dir, speed: Phaser.Math.FloatBetween(5, 9) * (0.6 + c * 0.6),
         mode: 'under', t0: 0, dur: 1, blown: false, e: 0, bonusTaken: false,
       });
     });
@@ -214,7 +222,10 @@ export class PhotoScene extends Phaser.Scene {
     const upright = mode === 'spyhop' || mode === 'lunge';
     w.img.setVisible(true).setAngle(0);
     if (upright) w.img.setTexture(w.up.key).setOrigin(0.5, 0); // centered: the narrow upright texture is mostly body, and this survives flipX
-    else if (mode === 'breach') w.img.setTexture(w.side.key).setOrigin(w.side.bodyOriginX, w.side.bodyOriginY).setCrop();
+    else if (mode === 'breach') {
+      const tex = w.breachTex ?? w.side;
+      w.img.setTexture(tex.key).setOrigin(tex.bodyOriginX, tex.bodyOriginY).setCrop();
+    }
     else w.img.setTexture(w.side.key).setOrigin(w.side.originX, w.side.originY);
 
     if (mode === 'breach' || mode === 'lunge') this.bigSplash(w.x, w.water, w.scale, w.c);
@@ -543,10 +554,11 @@ export class PhotoScene extends Phaser.Scene {
       bestQ = Math.max(bestQ, q);
       if (centered > 0.35 && !w.bonusTaken && (w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge')) {
         w.bonusTaken = true;
-        behavior = { breach: 'BREACH SHOT! 📸', spyhop: 'Spy-hop shot!', lunge: 'Lunge shot!' }[w.mode];
-        GameState.score += 60;
+        const floyd = w.mode === 'breach' && !!w.breachTex;
+        behavior = floyd ? 'PINK FLOYD! 📸 The whole boat saw that.' : { breach: 'BREACH SHOT! 📸', spyhop: 'Spy-hop shot!', lunge: 'Lunge shot!' }[w.mode];
+        GameState.score += floyd ? 90 : 60;
         GameState.addHappiness(3);
-        GameState.log.push(`Photographed a ${w.mode} (${w.profile.id})`);
+        GameState.log.push(floyd ? `Photographed ${w.profile.nickname ?? w.profile.id}'s Pink Floyd breach` : `Photographed a ${w.mode} (${w.profile.id})`);
       }
     }
 

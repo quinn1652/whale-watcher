@@ -21,6 +21,7 @@ export class SummaryScene extends Phaser.Scene {
     this.add.text(width / 2, 70, 'TRIP REPORT', TEXT.title).setOrigin(0.5);
     const lines = [
       `SCORE: ${GameState.score}`,
+      `SASS STARS: ${GameState.stars ? '⭐'.repeat(GameState.stars) : 'none (so professional!)'}`,
       `WHALES ID'D: ${ids.length ? ids.join(', ') : 'none (it happens!)'}`,
       `GUEST HAPPINESS: ${GameState.passengerHappiness}/100`,
       `CAPTAIN MORALE: ${GameState.captainMorale}/100`,
