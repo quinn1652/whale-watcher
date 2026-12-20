@@ -808,6 +808,9 @@ export async function minigames(browser, base) {
     const canGrab = await boat(`return b.miniGameInteractables().some((i) => i.label.startsWith(b.miniGame.def.grab));`);
     check(carrying === 3 && !canGrab, `${kind}: SPACE at the source grabs one per press, up to 3 (${carrying}, can grab more: ${canGrab})`);
     await shot(page, `minigame-${kind}-carrying`);
+    // No new requests while delivering: a guest who just got one can ask again (by design),
+    // which drops theirs and made the count below flaky.
+    await boat(`b._guestWants = b.guestWants; b.guestWants = () => {};`);
     for (let i = 0; i < 3; i++) {
       await boat(`const g = b.guests.find((g) => g.wants); b.sam.setPosition(g.sprite.x, g.sprite.y + 8);`);
       await sleep(150);
@@ -815,6 +818,7 @@ export async function minigames(browser, base) {
       await sleep(250);
     }
     st = JSON.parse(await boat(`return JSON.stringify({ delivered: b.miniGame.delivered, carrying: b.miniGame.carrying, gear: b.guests.filter((g) => g.gear['${kind}']).length, banner: b.ui.banner.text });`));
+    await boat(`b.guestWants = b._guestWants;`);
     check(st.delivered === 3 && st.carrying === 0 && st.gear === 3, `${kind}: each delivery hands one off and the guest keeps it (${st.delivered} delivered, ${st.gear} wearing)`);
     check(/ 3 +0:\d\d$/.test(st.banner), `${kind}: the banner shows the count and countdown ("${st.banner}")`);
     // A guest who has one asks again: their current one disappears, and another delivery scores again.
@@ -1015,5 +1019,126 @@ export async function startup(browser, base) {
   const top = [...self.entries()].filter(([k]) => !/^\((idle|program|garbage collector)\)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 12);
   console.log('  top CPU (ms):\n' + top.map(([k, v]) => `    ${v.toFixed(0).padStart(6)}  ${k}`).join('\n'));
   check(long.length <= 3, `no stutter after load (${long.length} frames over 34 ms in ${late.length})`);
+  await page.close();
+}
+
+/**
+ * Touchscreen controls on an emulated phone: the joystick walks Sam, the action button
+ * interacts (tap) and mops (hold), the minimap opens the chart, and in photo mode a drag aims
+ * while only the 📷 button shoots. On desktop none of it shows.
+ */
+export async function touch(browser, base) {
+  // Desktop: no touch controls.
+  let page = await openPage(browser, base, '?scene=Boat');
+  await sleep(1500);
+  const desk = await page.evaluate(`(() => { const t = window.__game.scene.getScene('Touch'); return { enabled: window.__touch.enabled, button: t.button.visible }; })()`);
+  check(!desk.enabled && !desk.button, `desktop shows no touch controls (${JSON.stringify(desk)})`);
+  await page.close();
+
+  const phone = { width: 844, height: 390, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+  page = await openPage(browser, base, '?scene=Boat', phone);
+  const boat = (fn) => page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); ${fn} })()`);
+  const tscene = (fn) => page.evaluate(`(() => { const t = window.__game.scene.getScene('Touch'); ${fn} })()`);
+  const ts = { tap: (x, y) => page.touchscreen.tap(x, y), touchStart: (x, y) => page.touchscreen.touchStart(x, y), touchMove: (x, y) => page.touchscreen.touchMove(x, y), touchEnd: () => page.touchscreen.touchEnd() };
+  await sleep(1500);
+  await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {};`);
+  const ui = await tscene(`return { enabled: window.__touch.enabled, button: t.button.visible, x: t.button.x, y: t.button.y, zone: t.zone.visible };`);
+  check(ui.enabled && ui.button && ui.zone, `a phone shows the joystick and the action button (${JSON.stringify(ui)})`);
+  await shot(page, 'touch-boat');
+
+  // Joystick: thumb down in the lower left, push right.
+  await boat(`b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28);`);
+  const x0 = await boat(`return b.sam.x;`);
+  await ts.touchStart(110, 300);
+  for (let i = 1; i <= 5; i++) { await ts.touchMove(110 + i * 14, 300); await sleep(16); }
+  await sleep(600);
+  const mid = await boat(`return { x: b.sam.x, jx: window.__touch.x };`);
+  await shot(page, 'touch-joystick');
+  await ts.touchEnd();
+  await sleep(150);
+  const x1 = await boat(`return b.sam.x;`);
+  await sleep(300);
+  const x2 = await boat(`return b.sam.x;`);
+  check(mid.x - x0 > 20 && mid.jx > 0.9, `dragging the joystick right walks Sam right (${Math.round(x0)} → ${Math.round(mid.x)}, stick ${mid.jx.toFixed(2)})`);
+  check(x2 === x1, 'letting go stops her');
+
+  // Action button: chat with the captain.
+  await boat(`b.messes.forEach((m) => m.destroy()); b.messes = []; b.sam.setPosition(b.captain.x, b.captain.y + 10);`);
+  await sleep(200);
+  const label = await page.evaluate(`window.__touch.label`);
+  await shot(page, 'touch-label');
+  await ts.tap(ui.x, ui.y);
+  await sleep(500);
+  const busy = await page.evaluate(`window.__game.scene.getScene('UI').busy`);
+  check(label === 'Chat with the captain' && busy, `the button shows and does the interaction (${JSON.stringify({ label, busy })})`);
+  await shot(page, 'touch-captain');
+  await page.close();
+
+  // Holding the button mops up a mess.
+  page = await openPage(browser, base, '?scene=Boat', phone);
+  await sleep(1500);
+  await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {};
+    b.messes.forEach((m) => m.destroy()); b.messes = []; b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28); b.spawnPuke(b.sam.x, b.sam.y);`);
+  await sleep(300);
+  await ts.touchStart(ui.x, ui.y);
+  await sleep(700);
+  const halfway = await boat(`return b.messes.length;`);
+  // (The software GPU runs the game slowly here, so give the 1.5 s hold some slack.)
+  for (let i = 0; i < 25 && (await boat(`return b.messes.length;`)) > 0; i++) await sleep(200);
+  await ts.touchEnd();
+  await sleep(200);
+  const after = await boat(`return b.messes.length;`);
+  check(halfway === 1 && after === 0, `holding the button mops up the mess (${halfway} → ${after})`);
+
+  // Tap the minimap → chart; tap again → back to the boat.
+  const mm = await page.evaluate(`(() => { const c = window.__game.scene.getScene('UI').cameras.main; return { x: (870 - c.worldView.x) * c.zoom, y: (119 - c.worldView.y) * c.zoom }; })()`);
+  await sleep(1200); // let the toasts clear
+  await ts.tap(mm.x, mm.y);
+  await sleep(500);
+  const chartOpen = await page.evaluate(`window.__game.scene.isActive('Chart')`);
+  await shot(page, 'touch-chart');
+  await ts.tap(400, 200);
+  await sleep(400);
+  const chartClosed = await page.evaluate(`!window.__game.scene.isActive('Chart') && window.__game.scene.isActive('Boat')`);
+  check(chartOpen && chartClosed, `tapping the minimap opens the chart, a tap closes it (${chartOpen}, ${chartClosed})`);
+  await page.close();
+
+  // Photo mode: drag to aim, only the 📷 button shoots.
+  page = await openPage(browser, base, '?scene=Photo&whaleId=J27', phone);
+  await sleep(1200);
+  const photo = (fn) => page.evaluate(`(() => { const s = window.__game.scene.getScene('Photo'); ${fn} })()`);
+  const st0 = await photo(`return { x: s.viewfinder.x, y: s.viewfinder.y, shots: s.shotsLeft, zoom: s.cameras.main.zoom };`);
+  await ts.touchStart(300, 200);
+  for (let i = 1; i <= 6; i++) { await ts.touchMove(300 + i * 10, 200 + i * 5); await sleep(16); }
+  await ts.touchEnd();
+  await sleep(150);
+  const st1 = await photo(`return { x: s.viewfinder.x, y: s.viewfinder.y, shots: s.shotsLeft };`);
+  const want = { x: 60 / st0.zoom, y: 30 / st0.zoom };
+  check(Math.abs(st1.x - st0.x - want.x) < 3 && Math.abs(st1.y - st0.y - want.y) < 3, `dragging moves the viewfinder by the drag (${Math.round(st1.x - st0.x)},${Math.round(st1.y - st0.y)} expected ${Math.round(want.x)},${Math.round(want.y)})`);
+  check(st1.shots === st0.shots, `a drag or tap doesn't take a photo (${st0.shots} → ${st1.shots})`);
+  const btn = await tscene(`return { x: t.button.x, y: t.button.y, visible: t.button.visible, text: t.buttonText.text };`);
+  await shot(page, 'touch-photo');
+  await ts.tap(btn.x, btn.y);
+  await sleep(300);
+  const st2 = await photo(`return { shots: s.shotsLeft };`);
+  check(btn.visible && btn.text === '📷' && st2.shots === st0.shots - 1, `the 📷 button takes a photo (${st0.shots} → ${st2.shots})`);
+  await page.close();
+
+  // Fullscreen: when the browser's toolbars slide away the screen gets taller, and the canvas
+  // must grow with it (it used to stay at the old size). The first tap asks for fullscreen.
+  page = await openPage(browser, base, '', { ...phone, height: 300 });
+  await sleep(1500);
+  const size = () => page.evaluate(`(() => { const c = document.querySelector('canvas'); return { w: c.clientWidth, h: c.clientHeight, game: window.__game.scale.height }; })()`);
+  const short = await size();
+  await page.setViewport({ ...phone, height: 390 });
+  await sleep(1000);
+  const tall = await size();
+  check(short.h === 300 && tall.h === 390 && tall.game === 390, `the canvas grows with the screen when the toolbars hide (${short.h} → ${tall.h}, game ${tall.game})`);
+  const fsBefore = await page.evaluate(`(() => ({ fs: !!document.fullscreenElement, button: window.__game.scene.getScene('Touch').fsButton.visible }))()`);
+  await ts.tap(422, 200); // "TAP TO BOARD"
+  await sleep(800);
+  const fsAfter = await page.evaluate(`(() => ({ fs: !!document.fullscreenElement, button: window.__game.scene.getScene('Touch').fsButton.visible, boat: window.__game.scene.isActive('Boat') }))()`);
+  check(!fsBefore.fs && fsBefore.button && fsAfter.fs && !fsAfter.button && fsAfter.boat, `the first tap boards the boat and goes fullscreen; the fullscreen button hides (${JSON.stringify({ fsBefore, fsAfter })})`);
+  await shot(page, 'touch-fullscreen');
   await page.close();
 }

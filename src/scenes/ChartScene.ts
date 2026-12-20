@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { fitToDesign } from '../ui/fit';
+import { hint } from '../ui/touch';
 import { routePath, routePosition } from '../data/geo';
 import { MAP_LABELS, type LabelKind } from '../data/mapLabels';
 import { ATTRIBUTION, CHART_H, CHART_W, KM_PER_PX, snapToWater, toChart } from '../map/chart';
@@ -92,13 +93,18 @@ export class ChartScene extends Phaser.Scene {
       this.add.text(px + 22, y, name, { ...TEXT.small, color: passed(i) && i > 0 ? '#7f97a6' : '#ffffff', wordWrap: { width: cx - px - 50 } });
     });
     this.add.text(px, GAME_HEIGHT - 58, `Route ${path.totalKm.toFixed(0)} km · ${Math.round(GameState.tripFraction * 100)}% done`, { ...TEXT.small, color: '#bfe3ee' });
-    this.add.text(px, GAME_HEIGHT - 34, '[M]/[ESC] back to the boat', { ...TEXT.small, color: '#f2b134' });
+    this.add.text(px, GAME_HEIGHT - 34, hint('[M]/[ESC] back to the boat', 'Tap anywhere to go back to the boat'), { ...TEXT.small, color: '#f2b134' });
 
+    let closed = false;
+    const opened = this.time.now;
     const close = () => {
+      if (closed) return;
+      closed = true;
       this.scene.stop();
       this.scene.resume(SCENES.Boat);
     };
     this.input.keyboard?.once('keydown-M', close);
     this.input.keyboard?.once('keydown-ESC', close);
+    this.input.on('pointerdown', () => this.time.now - opened > 250 && close());
   }
 }

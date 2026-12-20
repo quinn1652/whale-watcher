@@ -8,6 +8,8 @@ import { CLOSEUP_PX } from '../art/whaleArt';
 import { GameState } from '../state/GameState';
 import { makeButton, panel, toast } from '../ui/widgets';
 import { fitToDesign } from '../ui/fit';
+import { hint } from '../ui/touch';
+import type { BoatScene } from './BoatScene';
 
 export interface DialogLine {
   speaker?: string;
@@ -72,7 +74,7 @@ export class UIScene extends Phaser.Scene {
       this.add.rectangle(GAME_WIDTH, 0, GAME_WIDTH * 2, GAME_HEIGHT, 0x000000, 0.92).setOrigin(0),
     ]).setVisible(false).setDepth(-1);
     this.binoHelp = this.add
-      .text(width / 2, 510, 'Click a blow!   [E]/[ESC] lower binoculars', { ...TEXT.h2, fontSize: '12px' })
+      .text(width / 2, 510, hint('Click a blow!   [E]/[ESC] lower binoculars', 'Tap a blow!   (button) lower binoculars'), { ...TEXT.h2, fontSize: '12px' })
       .setOrigin(0.5)
       .setVisible(false);
 
@@ -98,7 +100,10 @@ export class UIScene extends Phaser.Scene {
     this.chartImg = this.add.image(x, y, CHART_KEY).setOrigin(0).setScale(CLOSEUP_PX);
     this.mapOverlay = this.add.graphics();
     this.add.text(x + w - 2, y + 3, 'N', { ...TEXT.small, fontSize: '8px', stroke: '#0a1a26', strokeThickness: 3 }).setOrigin(1, 0);
-    this.add.text(x + w / 2, y + h + 12, '[M] CHART', { ...TEXT.small, fontSize: '8px', color: '#f2b134' }).setOrigin(0.5);
+    this.add.text(x + w / 2, y + h + 12, hint('[M] CHART', 'TAP: CHART'), { ...TEXT.small, fontSize: '8px', color: '#f2b134' }).setOrigin(0.5);
+    // Tapping (or clicking) the minimap opens the full chart, same as [M].
+    this.add.zone(x - 10, y - 10, w + 20, h + 34).setOrigin(0).setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => (this.scene.get(SCENES.Boat) as BoatScene).openChart());
   }
 
   private updateMinimap() {
@@ -194,7 +199,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   setPrompt(text: string | null) {
-    this.prompt.setText(text ? `[E] ${text}` : '');
+    this.prompt.setText(text ? `${hint('[E] ', '')}${text}` : '');
   }
 
   setHold(progress: number | null) {

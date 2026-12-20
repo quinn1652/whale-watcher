@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
+import { hint, touch } from '../ui/touch';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { GAME_YEAR, getWhale, type IdView, type WhaleProfile } from '../data/whales';
 import { travelCompanions } from '../data/catalog';
@@ -155,14 +156,36 @@ export class PhotoScene extends Phaser.Scene {
     }
     vf.fillStyle(0xff4444, 1).fillRect(-S, -S, 2 * S, 2 * S);
     this.viewfinder = this.add.container(width / 2, HORIZON + 20, [vf]).setDepth(5000);
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.viewfinder.setPosition(p.worldX, p.worldY));
+    // Mouse: the viewfinder follows the pointer and a click shoots. Touch: drag anywhere to move
+    // the viewfinder by the drag (like a trackpad, so the finger never hides the whale) and
+    // shoot with the 📷 button (TouchScene), so a stray tap never wastes a shot.
+    let drag: { id: number; x: number; y: number } | null = null;
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (!p.wasTouch) this.viewfinder.setPosition(p.worldX, p.worldY);
+      else if (drag && p.id === drag.id) {
+        const vx = Phaser.Math.Clamp(this.viewfinder.x + p.worldX - drag.x, 0, GAME_WIDTH);
+        const vy = Phaser.Math.Clamp(this.viewfinder.y + p.worldY - drag.y, 0, GAME_HEIGHT);
+        this.viewfinder.setPosition(vx, vy);
+        drag = { id: p.id, x: p.worldX, y: p.worldY };
+      }
+    });
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (drag?.id === p.id) drag = null;
+    });
+    touch.mode = 'photo';
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => (touch.mode = 'none'));
 
     const goal = this.whale.features.fluke ? 'WAIT FOR THE FLUKE!' : this.whale.features.eye ? 'GET THE FIN + SADDLE, OR AN EYE PATCH!' : 'GET THE DORSAL FIN!';
     this.add.text(20, 16, goal, { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setDepth(6000);
+    const how = hint('', 'Drag to aim, 📷 to shoot');
+    if (how) this.add.text(20, 40, how, { ...TEXT.small, color: '#f2b134', stroke: '#0a1a26', strokeThickness: 3 }).setDepth(6000);
     this.shotsText = this.add.text(width - 20, 16, '', { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setOrigin(1, 0).setDepth(6000);
     this.updateShots();
 
-    this.input.on('pointerdown', () => this.snap());
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (p.wasTouch) drag = { id: p.id, x: p.worldX, y: p.worldY };
+      else this.snap();
+    });
     this.input.keyboard?.on('keydown-SPACE', () => this.snap());
 
     this.scheduleWave(500, true);
@@ -282,6 +305,10 @@ export class PhotoScene extends Phaser.Scene {
   }
 
   update() {
+    if (touch.pressed) {
+      touch.pressed = false;
+      this.snap();
+    }
     const dt = this.game.loop.delta / 1000;
     for (const w of this.whales) {
       w.x += w.dir * w.speed * dt * (w.mode === 'porpoise' ? 1.8 : 1); // porpoising whales are traveling

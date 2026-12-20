@@ -9,6 +9,7 @@ import { ChartScene } from './scenes/ChartScene';
 import { PhotoScene } from './scenes/PhotoScene';
 import { IdentifyScene } from './scenes/IdentifyScene';
 import { SummaryScene } from './scenes/SummaryScene';
+import { TouchScene } from './scenes/TouchScene';
 
 // Wait for the pixel font so Phaser text doesn't render in a fallback font.
 await document.fonts.load(`16px ${FONT.pixel}`);
@@ -33,8 +34,19 @@ const game = new Phaser.Game({
   physics: { default: 'arcade', arcade: { debug: false, fixedStep: false } },
   scale: { mode: Phaser.Scale.RESIZE },
   // Order matters: later scenes render on top (UI over Boat, Photo/Identify over UI).
-  scene: [BootScene, TitleScene, BoatScene, UIScene, ChartScene, PhotoScene, IdentifyScene, SummaryScene],
+  // The touch controls (phones only) go last so they're on top of everything.
+  scene: [BootScene, TitleScene, BoatScene, UIScene, ChartScene, PhotoScene, IdentifyScene, SummaryScene, TouchScene],
 });
+
+// Phaser checks the page size every half second; on phones, re-measure right away when the
+// browser's toolbars slide away, the page goes fullscreen, or the phone turns.
+const remeasure = () => {
+  game.scale.dirty = true;
+  setTimeout(() => (game.scale.dirty = true), 250); // some Android browsers report the new size late
+};
+window.visualViewport?.addEventListener('resize', remeasure);
+window.addEventListener('orientationchange', remeasure);
+document.addEventListener('fullscreenchange', remeasure);
 
 // Dev only: poke at the game from the browser console, e.g.
 //   __game.scene.getScene('Boat').startEncounter('biggs', 'port', 'T137A')   // Jack!
@@ -46,4 +58,5 @@ if (import.meta.env.DEV) {
   void Promise.all([import('./data/geo'), import('./map/chart')]).then(([geo, chart]) => (w.__map = { ...geo, ...chart }));
   void Promise.all([import('./data/catalog'), import('./data/whales')]).then(([catalog, whales]) => (w.__catalog = { ...catalog, ...whales }));
   void import('./state/GameState').then((m) => (w.__state = m.GameState));
+  void import('./ui/touch').then((m) => (w.__touch = m.touch));
 }

@@ -26,6 +26,7 @@ export class BootScene extends Phaser.Scene {
     generatePlaceholderArt(this);
     makeChartTexture(this);
     this.makeBinocularMask();
+    this.scene.launch(SCENES.Touch); // stays on top for the whole game (draws nothing on desktop)
 
     // Dev: ?export=sam downloads that character's sheet as a PNG template to draw over.
     const exportKey = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('export') : null;

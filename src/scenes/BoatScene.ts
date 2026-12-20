@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ART_SCALE, CHAR_H, FONT, SCENES, TILE, WORLD_VIEW_HEIGHT } from '../config';
 import { designZoom } from '../ui/fit';
+import { hint, touch } from '../ui/touch';
 import { SOLID_TILES, GUEST_COUNT } from '../art/pixelArt';
 import { BOAT_LAYOUT, SPOTS, findPath, findTiles, layoutAt, layoutToTileData } from '../data/boatLayout';
 import { routePosition } from '../data/geo';
@@ -126,7 +127,7 @@ const MINI_GAMES: Record<MiniGameKind, MiniGameDef> = {
   blankets: {
     title: '🧺 MINI GAME: BLANKET RUN! 🧺',
     intro: 'The boat is speeding up and the guests are FREEZING!\n'
-      + 'Grab blankets from the basket in the cabin (back corner, by the door) with SPACE, up to 3 at a time, '
+      + `Grab blankets from the basket in the cabin (back corner, by the door) with ${hint('SPACE', 'the button')}, up to 3 at a time, `
       + 'and wrap up as many guests as you can in 30 seconds.',
     yes: 'Make them cozy!',
     noToast: 'Back to whale spotting. The guests shiver in silence.',
@@ -145,7 +146,7 @@ const MINI_GAMES: Record<MiniGameKind, MiniGameDef> = {
   binoculars: {
     title: '🔭 MINI GAME: BINOCULAR RUSH! 🔭',
     intro: 'The whales went down for a long dive and EVERYONE wants to be the first to spot them!\n'
-      + 'Grab loaner binoculars from the crate on the snack bar with SPACE, up to 3 at a time, '
+      + `Grab loaner binoculars from the crate on the snack bar with ${hint('SPACE', 'the button')}, up to 3 at a time, `
       + 'and hand out as many as you can in 30 seconds.',
     yes: 'Hand them out!',
     noToast: 'Back to whale spotting. The guests squint at the horizon.',
@@ -367,6 +368,11 @@ export class BoatScene extends Phaser.Scene {
 
   update(_t: number, dtMs: number) {
     const dt = dtMs / 1000;
+    // The touch action button works like a press of E.
+    if (touch.pressed) {
+      touch.pressed = false;
+      this.pressed.interact = true;
+    }
     this.seaOffset += this.seaSpeed * dt;
     this.sea.tilePositionX = Math.round(this.seaOffset);
     this.sea.tilePositionY = Math.round(Math.sin(this.time.now / 1500) * 3 * K);
@@ -379,6 +385,7 @@ export class BoatScene extends Phaser.Scene {
     this.updateMiniGame();
 
     const frozen = !this.ui.ready || this.ui.busy || this.binoculars || this.ending;
+    touch.mode = this.binoculars ? 'binoculars' : frozen ? 'none' : 'walk';
     if (frozen) {
       this.sam.setVelocity(0, 0);
       this.sam.anims.stop();
@@ -405,7 +412,13 @@ export class BoatScene extends Phaser.Scene {
     const up = this.cursors.up.isDown || this.keys.W.isDown;
     const down = this.cursors.down.isDown || this.keys.S.isDown;
     const v = new Phaser.Math.Vector2((right ? 1 : 0) - (left ? 1 : 0), (down ? 1 : 0) - (up ? 1 : 0));
-    if (v.lengthSq() > 0) v.normalize().scale(this.miniGame ? WALK_SPEED * MINI_HUSTLE : WALK_SPEED);
+    const speed = this.miniGame ? WALK_SPEED * MINI_HUSTLE : WALK_SPEED;
+    if (v.lengthSq() > 0) v.normalize().scale(speed);
+    else {
+      // Touch joystick: a small dead zone, then speed grows with the push, never past the keyboard's.
+      const push = Math.hypot(touch.x, touch.y);
+      if (push > 0.2) v.set(touch.x, touch.y).normalize().scale(speed * Math.min(1, (push - 0.2) / 0.5));
+    }
     this.sam.setVelocity(v.x, v.y);
 
     if (v.lengthSq() === 0) {
@@ -429,10 +442,11 @@ export class BoatScene extends Phaser.Scene {
     if (target?.label !== this.current?.label || target?.x !== this.current?.x) this.holdMs = 0;
     this.current = target;
     this.ui.setPrompt(target ? target.label + (target.holdMs ? ' (hold)' : '') : null);
+    touch.label = target ? target.label + (target.holdMs ? '\n(hold)' : '') : null;
 
     if (!target) return this.ui.setHold(null);
     if (target.holdMs) {
-      if (this.keys.E.isDown || this.keys.SPACE.isDown) {
+      if (this.keys.E.isDown || this.keys.SPACE.isDown || touch.held) {
         this.holdMs += dtMs;
         this.ui.setHold(this.holdMs / target.holdMs);
         if (this.holdMs >= target.holdMs) {
@@ -1172,8 +1186,9 @@ export class BoatScene extends Phaser.Scene {
   }
 
   /** Full-screen chart ([M]). Not while a dialog, the binoculars or the trip end is on screen. */
-  private openChart() {
-    if (!this.ui.ready || this.ui.busy || this.binoculars || this.ending) return;
+  openChart() {
+    // (Also reached by tapping the minimap, which stays clickable under the photo overlays.)
+    if (!this.scene.isActive() || !this.ui.ready || this.ui.busy || this.binoculars || this.ending) return;
     this.ui.setPrompt(null);
     this.scene.launch(SCENES.Chart);
     this.scene.pause();

@@ -30,6 +30,7 @@ const CHECKS = {
   sightings: checks.sightings,
   newtrip: checks.newtrip,
   startup: checks.startup,
+  touch: checks.touch,
 };
 
 const args = process.argv.slice(2);

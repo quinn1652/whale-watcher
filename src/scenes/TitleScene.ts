@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { GameState } from '../state/GameState';
+import { hint } from '../ui/touch';
 
 export class TitleScene extends Phaser.Scene {
   private sea!: Phaser.GameObjects.TileSprite;
@@ -22,7 +23,7 @@ export class TitleScene extends Phaser.Scene {
     this.add.text(width / 2, 100, 'WHALE WATCHER', TEXT.title).setOrigin(0.5);
     this.add.text(width / 2, 160, 'A Day in the Life of Sam the Naturalist', { ...TEXT.h2, fontSize: '14px' }).setOrigin(0.5);
 
-    const start = this.add.text(width / 2, height - 60, 'PRESS E OR CLICK TO BOARD', TEXT.h2).setOrigin(0.5);
+    const start = this.add.text(width / 2, height - 60, hint('PRESS E OR CLICK TO BOARD', 'TAP TO BOARD'), TEXT.h2).setOrigin(0.5);
     this.tweens.add({ targets: start, alpha: 0.2, yoyo: true, repeat: -1, duration: 600 });
 
     let started = false;

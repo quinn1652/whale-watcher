@@ -14,7 +14,7 @@ boat chores (puke, bathrooms, dumb questions, the captain's puns).
 npm run dev         # Vite dev server (port 8080, falls back if it's taken)
 npm run build       # type-check + production build (run before every commit)
 npm run verify      # headless-Chrome checks + screenshots in .shots/ (run it as its own command, see Workflow)
-npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idmarks | fincards | questions | minigames | sightings | newtrip | startup
+npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idmarks | fincards | questions | minigames | sightings | newtrip | startup | touch
 npm run map:data    # re-download OSM coastline → src/data/coastline.json (rarely needed)
 ```
 
@@ -65,6 +65,14 @@ Phaser 4 + TypeScript (strict, `noUnusedLocals`) + Vite. There is no test framew
 - `render.skipUnreadyShaders: true` (main.ts): Phaser 4 compiles each shader the first time
   something needs it, which froze the first seconds of a trip on a real GPU. Headless checks use
   a software GPU and can't see this; `npm run verify -- startup --gpu` profiles on the real one.
+
+**Touch controls** (phones and tablets): `TouchScene` runs on top of every scene for the whole game
+and is NOT in the design box. Its joystick and action button sit in the real screen corners at
+thumb size, inside the safe areas. Shared state lives in `src/ui/touch.ts` (`touch`): scenes set
+`touch.mode`/`touch.label`, read `touch.x/y` (joystick), `touch.held`, and consume
+`touch.pressed`. Use `hint(desktop, mobile)` for any on-screen text that names a key. Touch must
+never change desktop behavior: the controls appear only on coarse-pointer devices or after a
+real touch, and the `touch` check emulates a phone.
 
 **Overlay scenes** (UI, Chart, Photo, Identify, Title, Summary) lay out in a 960×540 design box
 and call `fitToDesign(this)` from `src/ui/fit.ts`. Pointer input must use `pointer.worldX/worldY`,

@@ -38,14 +38,23 @@ Source: GitHub Actions**.
 
 ## How to play
 
-| Action | Keys |
-|---|---|
-| Walk | Arrow keys / WASD |
-| Interact (talk, use binoculars, camera) | **E** or **Space** |
-| Mop / scrub | **Hold E** |
-| Dialogue choices | ↑/↓ then E (or click) |
-| Lower binoculars | E or Esc |
-| Spot a blow / aim & shoot camera | Mouse |
+| Action | Keys | Touchscreen |
+|---|---|---|
+| Walk | Arrow keys / WASD | Joystick (thumb down anywhere bottom-left) |
+| Interact (talk, use binoculars, camera) | **E** or **Space** | Round button, bottom-right (it shows what it'll do) |
+| Mop / scrub | **Hold E** | Hold the button |
+| Dialogue choices | ↑/↓ then E (or click) | Tap a choice |
+| Full chart | **M** (or click the minimap) | Tap the minimap |
+| Lower binoculars | E or Esc | The button |
+| Spot a blow | Click it | Tap it |
+| Aim & shoot the camera | Mouse, click | Drag anywhere to aim, 📷 button to shoot |
+
+**On a phone:** play in landscape. On Android the first tap goes fullscreen (the ⛶ button in
+the top-left corner brings it back if you leave). iPhones don't let web pages go fullscreen, so
+use Safari's **Share → Add to Home Screen** and start it from there. The touch controls only
+appear on touchscreens.
+To try it on a phone from your computer, run `npm run dev -- --host` and open the
+"Network" URL it prints (phone and computer on the same Wi-Fi).
 
 The trip lasts about 2 real minutes. When a guest shouts that they saw a splash,
 run to the **binoculars at the bow**.

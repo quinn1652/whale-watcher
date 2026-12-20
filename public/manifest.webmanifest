@@ -1,0 +1,11 @@
+{
+  "name": "Whale Watcher",
+  "short_name": "Whale Watcher",
+  "description": "A day in the life of a Salish Sea whale-watching naturalist.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b2233",
+  "theme_color": "#0b2233"
+}

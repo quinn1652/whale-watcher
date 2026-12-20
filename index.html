@@ -2,15 +2,42 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <!-- viewport-fit=cover: use the whole phone screen; the touch controls stay inside the safe areas. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <!-- "Add to Home Screen" runs it fullscreen, like an app. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Whale Watcher" />
+    <meta name="theme-color" content="#0b2233" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <title>Whale Watcher: A Day in the Life of Sam the Naturalist</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #0b2233; }
-      #game { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+      html, body { margin: 0; height: 100%; background: #0b2233; overflow: hidden; }
+      /* No scrolling, pull-to-refresh, double-tap zoom or long-press menus while playing. */
+      html, body, #game, canvas { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+      /* Pinned to the visible screen (dvh = the "dynamic" viewport height): when a phone browser
+         hides its toolbars or goes fullscreen this grows with it, and Phaser resizes the canvas to match. */
+      #game {
+        position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; height: 100dvh;
+        display: flex; align-items: center; justify-content: center;
+      }
+      /* The game is landscape: on a phone held upright, ask for a turn. */
+      #rotate { display: none; }
+      @media (orientation: portrait) and (pointer: coarse) {
+        #rotate {
+          display: flex; position: fixed; inset: 0; z-index: 10; flex-direction: column; gap: 24px;
+          align-items: center; justify-content: center; text-align: center; padding: 32px;
+          background: #0b2233; color: #fff; font: 14px/1.8 "Press Start 2P", monospace;
+        }
+        #rotate .phone { font-size: 48px; animation: turn 2s ease-in-out infinite; }
+        @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
+      }
     </style>
   </head>
   <body>
     <div id="game"></div>
+    <div id="rotate"><div class="phone">📱</div><div>Turn your phone sideways to go whale watching!</div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
