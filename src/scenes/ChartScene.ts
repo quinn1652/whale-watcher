@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { fitToDesign } from '../ui/fit';
-import { hint } from '../ui/touch';
+import { hint, touch } from '../ui/touch';
 import { routePath, routePosition } from '../data/geo';
 import { MAP_LABELS, type LabelKind } from '../data/mapLabels';
 import { ATTRIBUTION, CHART_H, CHART_W, KM_PER_PX, snapToWater, toChart } from '../map/chart';
@@ -16,10 +16,13 @@ import { drawBoatArrow } from './UIScene';
  * TODO ideas: tap a stop to read about it, show reported sightings from other boats,
  * let the captain re-plan the route based on where whales were seen.
  */
+// Place names are part of the map, packed close together: on phones they only grow a little
+// (not the usual textPx boost), or neighbors run into each other.
+const MAP_FONT = touch.enabled ? '9px' : '8px';
 const LABEL_STYLE: Record<LabelKind, Phaser.Types.GameObjects.Text.TextStyle> = {
-  island: { ...TEXT.small, fontSize: '8px', color: '#f4f1de', stroke: '#1d4229', strokeThickness: 3 },
-  town: { ...TEXT.small, fontSize: '8px', color: '#ffe08a', stroke: '#0a1a26', strokeThickness: 3 },
-  water: { ...TEXT.small, fontSize: '8px', color: '#bfe3ee' },
+  island: { ...TEXT.small, fontSize: MAP_FONT, color: '#f4f1de', stroke: '#1d4229', strokeThickness: 3 },
+  town: { ...TEXT.small, fontSize: MAP_FONT, color: '#ffe08a', stroke: '#0a1a26', strokeThickness: 3 },
+  water: { ...TEXT.small, fontSize: MAP_FONT, color: '#bfe3ee' },
 };
 
 export class ChartScene extends Phaser.Scene {
@@ -39,7 +42,7 @@ export class ChartScene extends Phaser.Scene {
 
     for (const l of MAP_LABELS) {
       const p = at(l.lat, l.lon);
-      const t = this.add.text(Math.round(p.x), Math.round(p.y), l.name, LABEL_STYLE[l.kind]).setOrigin(0.5);
+      const t = this.add.text(Math.round(p.x), Math.round(p.y), l.name, LABEL_STYLE[l.kind]).setOrigin(0.5).setName('map-label');
       if (l.kind === 'water') t.setAlpha(0.75);
       if (l.kind === 'town') {
         t.setOrigin(0, 0.5).setX(Math.round(p.x) + 5);
@@ -57,12 +60,13 @@ export class ChartScene extends Phaser.Scene {
       for (let k = 0; k < n; k++) g.fillRect(Math.round(cx + a.x + ((b.x - a.x) * k) / n), Math.round(cy + a.y + ((b.y - a.y) * k) / n), 2, 2);
     }
     const stops = path.stops.filter((s, i) => path.stops.indexOf(s) === i);
+    const mk = parseInt(textPx(8)) + 4; // stop marker square, big enough for its number
     stops.forEach((s, i) => {
       // markers sit where the boat actually goes (the marina basin is narrower than a chart pixel)
       const w = snapToWater(toChart(s.lat, s.lon));
       const x = Math.round(cx + w.x), y = Math.round(cy + w.y);
-      this.add.rectangle(x, y, 12, 12, s.isHome ? 0xffffff : PALETTE.uiAccent).setStrokeStyle(2, 0x0a1a26);
-      this.add.text(x + 1, y + 1, s.isHome ? 'H' : String(i), { ...TEXT.small, fontSize: '8px', color: '#0a1a26' }).setOrigin(0.5);
+      this.add.rectangle(x, y, mk, mk, s.isHome ? 0xffffff : PALETTE.uiAccent).setStrokeStyle(2, 0x0a1a26);
+      this.add.text(x + 1, y + 1, s.isHome ? 'H' : String(i), { ...TEXT.small, fontSize: textPx(8), color: '#0a1a26' }).setOrigin(0.5);
     });
 
     // You are here
@@ -73,27 +77,31 @@ export class ChartScene extends Phaser.Scene {
 
     // Scale bar (5 km) + attribution in the chart's bottom corners
     const km5 = 5 / KM_PER_PX;
-    const sbx = cx + 10, sby = cy + CHART_H - 14;
+    // (On phones the bigger attribution fills the bottom edge, so the scale bar sits above it.)
+    const sbx = cx + 10, sby = cy + CHART_H - 14 - (touch.enabled ? 22 : 0);
     this.add.rectangle(sbx, sby, km5, 4, 0xffffff).setOrigin(0, 0.5).setStrokeStyle(1, 0x0a1a26);
     this.add.rectangle(sbx, sby, km5 / 2, 4, 0x0a1a26).setOrigin(0, 0.5);
-    this.add.text(sbx + km5 + 6, sby, '5 km', { ...TEXT.small, fontSize: '8px', stroke: '#0a1a26', strokeThickness: 3 }).setOrigin(0, 0.5);
-    this.add.text(cx + CHART_W - 4, cy + CHART_H - 4, ATTRIBUTION, { ...TEXT.small, fontSize: '7px', backgroundColor: '#0a1a26cc', padding: { x: 3, y: 2 } }).setOrigin(1, 1);
+    this.add.text(sbx + km5 + 6, sby, '5 km', { ...TEXT.small, fontSize: textPx(8), stroke: '#0a1a26', strokeThickness: 3 }).setOrigin(0, 0.5);
+    this.add.text(cx + CHART_W - 4, cy + CHART_H - 4, ATTRIBUTION, { ...TEXT.small, fontSize: textPx(7), backgroundColor: '#0a1a26cc', padding: { x: 3, y: 2 } }).setOrigin(1, 1);
 
     // Side panel: title + today's stops
     const px = 20;
-    this.add.text(px, 24, 'TODAY\'S CHART', TEXT.h2);
-    this.add.text(px, 52, 'Salish Sea · San Juan Islands', { ...TEXT.small, color: '#bfe3ee' });
+    // Stacked by measured height: text is bigger on phones.
+    const title = this.add.text(px, 24, 'TODAY\'S CHART', TEXT.h2);
+    const sub = this.add.text(px, title.y + title.height + 8, 'Salish Sea · San Juan Islands', { ...TEXT.small, color: '#bfe3ee', wordWrap: { width: cx - px - 20 } });
     const passed = (i: number) => path.stopKm[path.stops.indexOf(stops[i])] <= GameState.tripFraction * path.totalKm;
+    let y = sub.y + sub.height + 16;
     stops.forEach((s, i) => {
-      const y = 84 + i * 30;
       const marker = s.isHome ? 'H' : String(i);
-      this.add.rectangle(px + 6, y + 5, 12, 12, s.isHome ? 0xffffff : PALETTE.uiAccent).setStrokeStyle(2, 0x0a1a26);
-      this.add.text(px + 7, y + 6, marker, { ...TEXT.small, fontSize: '8px', color: '#0a1a26' }).setOrigin(0.5);
       const name = s.name.replace(/ \(.*\)$/, '');
-      this.add.text(px + 22, y, name, { ...TEXT.small, color: passed(i) && i > 0 ? '#7f97a6' : '#ffffff', wordWrap: { width: cx - px - 50 } });
+      const t = this.add.text(px + mk + 10, y, name, { ...TEXT.small, color: passed(i) && i > 0 ? '#7f97a6' : '#ffffff', wordWrap: { width: cx - px - mk - 30 } });
+      const my = y + Math.min(t.height, mk) / 2;
+      this.add.rectangle(px + mk / 2, my, mk, mk, s.isHome ? 0xffffff : PALETTE.uiAccent).setStrokeStyle(2, 0x0a1a26);
+      this.add.text(px + mk / 2 + 1, my + 1, marker, { ...TEXT.small, fontSize: textPx(8), color: '#0a1a26' }).setOrigin(0.5);
+      y += Math.max(30, t.height + 14);
     });
     this.add.text(px, GAME_HEIGHT - 58, `Route ${path.totalKm.toFixed(0)} km · ${Math.round(GameState.tripFraction * 100)}% done`, { ...TEXT.small, color: '#bfe3ee' });
-    this.add.text(px, GAME_HEIGHT - 34, hint('[M]/[ESC] back to the boat', 'Tap anywhere to go back to the boat'), { ...TEXT.small, color: '#f2b134' });
+    this.add.text(px, GAME_HEIGHT - 34, hint('[M]/[ESC] back to the boat', 'Tap to go back'), { ...TEXT.small, color: '#f2b134' });
 
     let closed = false;
     const opened = this.time.now;

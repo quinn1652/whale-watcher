@@ -1,3 +1,4 @@
+import { touch } from './ui/touch';
 // Global constants shared across scenes.
 
 /**
@@ -49,12 +50,21 @@ export const FONT = {
   pixel: '"Press Start 2P", monospace',
 };
 
+/**
+ * Font size for screen text (menus, HUD, dialog). The 960×540 design box shrinks to fit a phone
+ * (to about 0.7x), so on touch devices text is drawn 30% bigger, and never under 12 px, to stay
+ * readable. Desktop sizes are unchanged. Layouts that can wrap must stack by measured height.
+ */
+export function textPx(size: number) {
+  return `${touch.enabled ? Math.max(12, Math.round(size * 1.3)) : size}px`;
+}
+
 export const TEXT = {
-  title: { fontFamily: FONT.pixel, fontSize: '36px', color: '#ffffff', stroke: '#0b2233', strokeThickness: 8 },
-  h2: { fontFamily: FONT.pixel, fontSize: '18px', color: '#ffffff', stroke: '#0b2233', strokeThickness: 4 },
-  body: { fontFamily: FONT.pixel, fontSize: '13px', color: '#ffffff', lineSpacing: 8 },
-  dark: { fontFamily: FONT.pixel, fontSize: '13px', color: '#0b2233', lineSpacing: 6 },
-  small: { fontFamily: FONT.pixel, fontSize: '10px', color: '#ffffff' },
+  title: { fontFamily: FONT.pixel, fontSize: textPx(36), color: '#ffffff', stroke: '#0b2233', strokeThickness: 8 },
+  h2: { fontFamily: FONT.pixel, fontSize: textPx(18), color: '#ffffff', stroke: '#0b2233', strokeThickness: 4 },
+  body: { fontFamily: FONT.pixel, fontSize: textPx(13), color: '#ffffff', lineSpacing: 8 },
+  dark: { fontFamily: FONT.pixel, fontSize: textPx(13), color: '#0b2233', lineSpacing: 6 },
+  small: { fontFamily: FONT.pixel, fontSize: textPx(10), color: '#ffffff' },
 };
 
 export const SCENES = {

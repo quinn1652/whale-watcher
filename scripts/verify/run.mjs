@@ -31,6 +31,7 @@ const CHECKS = {
   newtrip: checks.newtrip,
   startup: checks.startup,
   touch: checks.touch,
+  mobile: checks.mobile,
 };
 
 const args = process.argv.slice(2);

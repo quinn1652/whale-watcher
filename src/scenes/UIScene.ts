@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { LOCATIONS } from '../data/locations';
 import { routePath, routePosition } from '../data/geo';
 import { CHART_H, CHART_W, snapToWater, toChart, type Pt } from '../map/chart';
@@ -60,8 +60,8 @@ export class UIScene extends Phaser.Scene {
 
     this.drawMinimap();
 
-    this.prompt = this.add.text(width / 2, 380, '', { ...TEXT.h2, fontSize: '14px' }).setOrigin(0.5);
-    this.banner = this.add.text(width / 2, 48, '', { ...TEXT.h2, fontSize: '16px', color: '#f2b134' }).setOrigin(0.5).setVisible(false);
+    this.prompt = this.add.text(width / 2, 380, '', { ...TEXT.h2, fontSize: textPx(14) }).setOrigin(0.5);
+    this.banner = this.add.text(width / 2, 48, '', { ...TEXT.h2, fontSize: textPx(16), color: '#f2b134' }).setOrigin(0.5).setVisible(false);
     this.holdBarBg = this.add.rectangle(width / 2, 404, 160, 10, 0x000000, 0.6).setVisible(false);
     this.holdBar = this.add.rectangle(width / 2 - 80, 404, 0, 10, PALETTE.uiAccent).setOrigin(0, 0.5).setVisible(false);
 
@@ -74,7 +74,7 @@ export class UIScene extends Phaser.Scene {
       this.add.rectangle(GAME_WIDTH, 0, GAME_WIDTH * 2, GAME_HEIGHT, 0x000000, 0.92).setOrigin(0),
     ]).setVisible(false).setDepth(-1);
     this.binoHelp = this.add
-      .text(width / 2, 510, hint('Click a blow!   [E]/[ESC] lower binoculars', 'Tap a blow!   (button) lower binoculars'), { ...TEXT.h2, fontSize: '12px' })
+      .text(width / 2, 510, hint('Click a blow!   [E]/[ESC] lower binoculars', 'Tap a blow!   (button) lower binoculars'), { ...TEXT.h2, fontSize: textPx(12) })
       .setOrigin(0.5)
       .setVisible(false);
 
@@ -85,8 +85,13 @@ export class UIScene extends Phaser.Scene {
     const hrs = Math.floor(GameState.timeLeft / 60);
     const mins = String(GameState.timeLeft % 60).padStart(2, '0');
     const loc = LOCATIONS.find((l) => l.key === GameState.locationKey);
+    // Phones draw text bigger, so the line is shortened to fit: no "NEAR", no ", Anacortes" or
+    // "(Haro Strait)", narrower gaps.
+    const name = (loc?.name ?? '?').toUpperCase();
+    const where = hint(`NEAR ${name}`, name.replace(/ \(.*\)$/, '').replace(/,.*$/, ''));
+    const gap = hint('   ', '  ');
     this.hudText.setText(
-      `${hrs}:${mins} LEFT   NEAR ${loc?.name.toUpperCase() ?? '?'}   GUESTS ${GameState.passengerHappiness}   CAPT ${GameState.captainMorale}   PTS ${GameState.score}${GameState.stars ? ` ⭐${GameState.stars}` : ''}`,
+      [`${hrs}:${mins} LEFT`, where, `GUESTS ${GameState.passengerHappiness}`, `CAPT ${GameState.captainMorale}`, `PTS ${GameState.score}${GameState.stars ? ` ⭐${GameState.stars}` : ''}`].join(gap),
     );
     this.updateMinimap();
   }
@@ -96,13 +101,16 @@ export class UIScene extends Phaser.Scene {
 
   private drawMinimap() {
     const { x, y, w, h } = UIScene.MM;
-    panel(this, x - 10, y - 10, w + 20, h + 34);
+    // The label under the map is measured first so the frame fits it (it's bigger on phones).
+    const label = this.add.text(x + w / 2, y + h + 7, hint('[M] CHART', 'TAP: CHART'), { ...TEXT.small, fontSize: textPx(8), color: '#f2b134' }).setOrigin(0.5, 0);
+    const ph = Math.max(h + 34, label.y + label.height + 8 - (y - 10));
+    panel(this, x - 10, y - 10, w + 20, ph);
+    this.children.bringToTop(label);
     this.chartImg = this.add.image(x, y, CHART_KEY).setOrigin(0).setScale(CLOSEUP_PX);
     this.mapOverlay = this.add.graphics();
-    this.add.text(x + w - 2, y + 3, 'N', { ...TEXT.small, fontSize: '8px', stroke: '#0a1a26', strokeThickness: 3 }).setOrigin(1, 0);
-    this.add.text(x + w / 2, y + h + 12, hint('[M] CHART', 'TAP: CHART'), { ...TEXT.small, fontSize: '8px', color: '#f2b134' }).setOrigin(0.5);
+    this.add.text(x + w - 2, y + 3, 'N', { ...TEXT.small, fontSize: textPx(8), stroke: '#0a1a26', strokeThickness: 3 }).setOrigin(1, 0);
     // Tapping (or clicking) the minimap opens the full chart, same as [M].
-    this.add.zone(x - 10, y - 10, w + 20, h + 34).setOrigin(0).setInteractive({ useHandCursor: true })
+    this.add.zone(x - 10, y - 10, w + 20, ph).setOrigin(0).setInteractive({ useHandCursor: true })
       .on('pointerdown', () => (this.scene.get(SCENES.Boat) as BoatScene).openChart());
   }
 
@@ -150,21 +158,26 @@ export class UIScene extends Phaser.Scene {
   popup(title: string, text: string, choices: string[]): Promise<number> {
     this.busy = true;
     this.setPrompt(null);
-    const w = 600, h = 280;
+    const w = 600;
     const cx = GAME_WIDTH / 2, cy = GAME_HEIGHT / 2 - 10;
     const dim = this.add.rectangle(-GAME_WIDTH, -GAME_HEIGHT, GAME_WIDTH * 3, GAME_HEIGHT * 3, 0x000000, 0.55).setOrigin(0).setInteractive().setDepth(19999);
-    const parts: Phaser.GameObjects.GameObject[] = [
-      panel(this, -w / 2, -h / 2, w, h),
-      this.add.text(0, -h / 2 + 44, title, { ...TEXT.h2, fontSize: '17px', color: '#f2b134', align: 'center' }).setOrigin(0.5),
-      this.add.text(0, -h / 2 + 76, text, { ...TEXT.body, fontSize: '12px', align: 'center', lineSpacing: 10, wordWrap: { width: w - 70 } }).setOrigin(0.5, 0),
-    ];
+    // Stacked by measured height (title, text, buttons), and the box sized to fit: text is
+    // bigger on phones, so fixed positions would overlap.
+    const head = this.add.text(0, 0, title, { ...TEXT.h2, fontSize: textPx(17), color: '#f2b134', align: 'center', wordWrap: { width: w - 50 } }).setOrigin(0.5, 0);
+    const body = this.add.text(0, 0, text, { ...TEXT.body, fontSize: textPx(12), align: 'center', lineSpacing: 10, wordWrap: { width: w - 70 } }).setOrigin(0.5, 0);
     let sel = 0;
     let done = false;
     const bw = (w - 60) / choices.length - 10;
     const buttons = choices.map((label, i) => {
       const bx = -w / 2 + 30 + (bw + 10) * i + bw / 2 + 5;
-      return makeButton(this, bx, h / 2 - 44, label, () => finish(i), bw);
+      return makeButton(this, bx, 0, label, () => finish(i), bw);
     });
+    const btnH = Math.max(...buttons.map((b) => b.height));
+    const h = Math.min(GAME_HEIGHT - 20, 30 + head.height + 18 + body.height + 22 + btnH + 26);
+    head.setY(-h / 2 + 30);
+    body.setY(head.y + head.height + 18);
+    buttons.forEach((b) => b.setY(h / 2 - 26 - btnH / 2));
+    const parts: Phaser.GameObjects.GameObject[] = [panel(this, -w / 2, -h / 2, w, h), head, body];
     const box = this.add.container(cx, cy, [...parts, ...buttons]).setDepth(20000).setScale(0.6).setAlpha(0);
     this.tweens.add({ targets: box, scale: 1, alpha: 1, duration: 220, ease: 'Back.easeOut' });
 
@@ -239,7 +252,7 @@ export class UIScene extends Phaser.Scene {
       let i = 0;
       let choiceIdx = 0;
       let choiceTexts: Phaser.GameObjects.Text[] = [];
-      const cursor = this.add.text(60, 0, '▶', { ...TEXT.body, fontSize: '11px', color: '#f2b134' }).setVisible(false);
+      const cursor = this.add.text(60, 0, '▶', { ...TEXT.body, fontSize: textPx(11), color: '#f2b134' }).setVisible(false);
       objs.push(cursor);
       const openedAt = this.time.now;
       // Click the box (outside choices) to advance.
@@ -268,10 +281,10 @@ export class UIScene extends Phaser.Scene {
         if (line.starBurst) objs.push(...this.starBurst(body, boxY));
         if (i === lines.length - 1 && choices?.length) {
           // Shrink the question text area and list choices below it.
-          body.setFontSize(12);
+          body.setFontSize(textPx(12));
           choiceTexts = choices.map((_, j) =>
             this.add
-              .text(80, 0, '', { ...TEXT.body, fontSize: '11px', lineSpacing: 6, wordWrap: { width: width - 150 } })
+              .text(80, 0, '', { ...TEXT.body, fontSize: textPx(11), lineSpacing: 6, wordWrap: { width: width - 150 } })
               .setInteractive({ useHandCursor: true })
               .on('pointerover', () => { choiceIdx = j; renderChoices(); })
               .on('pointerdown', () => close(j)),

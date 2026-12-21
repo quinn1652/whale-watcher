@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
-import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { GameState } from '../state/GameState';
 import { makeButton, panel } from '../ui/widgets';
 
@@ -28,7 +28,7 @@ export class SummaryScene extends Phaser.Scene {
       '',
       ...GameState.log.slice(-8).map((l) => `- ${l}`),
     ];
-    this.add.text(230, 120, lines.join('\n'), { ...TEXT.body, fontSize: '11px', wordWrap: { width: width - 300 } });
+    this.add.text(230, 120, lines.join('\n'), { ...TEXT.body, fontSize: textPx(11), wordWrap: { width: width - 300 } });
 
     makeButton(this, width / 2, height - 40, 'Another trip!', () => this.scene.start(SCENES.Title));
   }

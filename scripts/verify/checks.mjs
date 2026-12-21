@@ -1,7 +1,7 @@
 // Individual checks. Each takes (browser, baseUrl), saves screenshots to .shots/,
 // and records failures via check(). Add new checks here and register them in run.mjs.
 
-import { check, openPage, shot, sleep } from './lib.mjs';
+import { OUT, check, openPage, shot, sleep } from './lib.mjs';
 
 const TILE = 32; // keep in sync with src/config.ts (16 * ART_SCALE)
 
@@ -1044,6 +1044,8 @@ export async function touch(browser, base) {
   await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {};`);
   const ui = await tscene(`return { enabled: window.__touch.enabled, button: t.button.visible, x: t.button.x, y: t.button.y, zone: t.zone.visible };`);
   check(ui.enabled && ui.button && ui.zone, `a phone shows the joystick and the action button (${JSON.stringify(ui)})`);
+  const res = await page.evaluate(`(() => { const c = document.querySelector('canvas'); return { canvas: c.width + 'x' + c.height, css: c.clientWidth + 'x' + c.clientHeight }; })()`);
+  check(res.canvas === `${phone.width * phone.deviceScaleFactor}x${phone.height * phone.deviceScaleFactor}` && res.css === `${phone.width}x${phone.height}`, `the canvas uses every device pixel, without stretching (${JSON.stringify(res)})`);
   await shot(page, 'touch-boat');
 
   // Joystick: thumb down in the lower left, push right.
@@ -1091,7 +1093,7 @@ export async function touch(browser, base) {
   check(halfway === 1 && after === 0, `holding the button mops up the mess (${halfway} → ${after})`);
 
   // Tap the minimap → chart; tap again → back to the boat.
-  const mm = await page.evaluate(`(() => { const c = window.__game.scene.getScene('UI').cameras.main; return { x: (870 - c.worldView.x) * c.zoom, y: (119 - c.worldView.y) * c.zoom }; })()`);
+  const mm = await page.evaluate(`(() => { const c = window.__game.scene.getScene('UI').cameras.main, z = c.zoom * window.__game.scale.zoom; return { x: (870 - c.worldView.x) * z, y: (119 - c.worldView.y) * z }; })()`);
   await sleep(1200); // let the toasts clear
   await ts.tap(mm.x, mm.y);
   await sleep(500);
@@ -1107,7 +1109,7 @@ export async function touch(browser, base) {
   page = await openPage(browser, base, '?scene=Photo&whaleId=J27', phone);
   await sleep(1200);
   const photo = (fn) => page.evaluate(`(() => { const s = window.__game.scene.getScene('Photo'); ${fn} })()`);
-  const st0 = await photo(`return { x: s.viewfinder.x, y: s.viewfinder.y, shots: s.shotsLeft, zoom: s.cameras.main.zoom };`);
+  const st0 = await photo(`return { x: s.viewfinder.x, y: s.viewfinder.y, shots: s.shotsLeft, zoom: s.cameras.main.zoom * window.__game.scale.zoom };`);
   await ts.touchStart(300, 200);
   for (let i = 1; i <= 6; i++) { await ts.touchMove(300 + i * 10, 200 + i * 5); await sleep(16); }
   await ts.touchEnd();
@@ -1128,7 +1130,7 @@ export async function touch(browser, base) {
   // must grow with it (it used to stay at the old size). The first tap asks for fullscreen.
   page = await openPage(browser, base, '', { ...phone, height: 300 });
   await sleep(1500);
-  const size = () => page.evaluate(`(() => { const c = document.querySelector('canvas'); return { w: c.clientWidth, h: c.clientHeight, game: window.__game.scale.height }; })()`);
+  const size = () => page.evaluate(`(() => { const c = document.querySelector('canvas'); return { w: c.clientWidth, h: c.clientHeight, game: Math.round(window.__game.scale.height * window.__game.scale.zoom) }; })()`);
   const short = await size();
   await page.setViewport({ ...phone, height: 390 });
   await sleep(1000);
@@ -1141,4 +1143,96 @@ export async function touch(browser, base) {
   check(!fsBefore.fs && fsBefore.button && fsAfter.fs && !fsAfter.button && fsAfter.boat, `the first tap boards the boat and goes fullscreen; the fullscreen button hides (${JSON.stringify({ fsBefore, fsAfter })})`);
   await shot(page, 'touch-fullscreen');
   await page.close();
+}
+
+/**
+ * Phones: every screen on several real phone sizes and pixel densities (landscape), including
+ * Android with its browser toolbar showing. Saves .shots/mobile/<phone>-<screen>.png at the
+ * phone's real resolution (so blurry or blocky text shows up as it would on the phone) and
+ * checks that no text is cut off at the screen edge and that text isn't too small to read.
+ */
+export const PHONES = {
+  'iphone-se': { width: 667, height: 375, deviceScaleFactor: 2 },
+  'iphone-15': { width: 852, height: 393, deviceScaleFactor: 3 },
+  'pixel-7': { width: 915, height: 412, deviceScaleFactor: 2.625 },
+  'pixel-7-toolbar': { width: 915, height: 340, deviceScaleFactor: 2.625 },
+  'galaxy-s9': { width: 740, height: 360, deviceScaleFactor: 3 },
+};
+/** Smallest text (in CSS px on the phone) that counts as readable. */
+const MIN_TEXT_PX = 7.5;
+
+/** In-page: every visible text of a scene, in screen (CSS) px, with its on-screen font size. */
+const MEASURE = `(sceneKey) => {
+  const s = window.__game.scene.getScene(sceneKey);
+  const cam = s.cameras.main;
+  const css = window.__game.scale.zoom; // canvas px → CSS px (phones render at device density)
+  const z = cam.zoom * css;
+  const out = [];
+  const walk = (list, scale) => {
+    for (const o of list) {
+      if (!o.visible || o.alpha === 0) continue;
+      if (o.type === 'Container') { walk(o.list, scale * o.scaleX); continue; }
+      if (o.type !== 'Text' || !o.text.trim()) continue;
+      const b = o.getBounds();
+      out.push({
+        scene: sceneKey, text: o.text.slice(0, 40).replace(/\\n/g, ' '), map: o.name === 'map-label',
+        x0: (b.x - cam.worldView.x) * z, y0: (b.y - cam.worldView.y) * z,
+        x1: (b.right - cam.worldView.x) * z, y1: (b.bottom - cam.worldView.y) * z,
+        px: parseFloat(o.style.fontSize) * o.scaleY * scale * z,
+      });
+    }
+  };
+  walk(s.children.list, 1);
+  return out;
+}`;
+
+export async function mobile(browser, base) {
+  const only = process.env.PHONE; // PHONE=pixel-7 npm run verify -- mobile
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(`${OUT}/mobile`, { recursive: true });
+  const report = {};
+  for (const [name, vp] of Object.entries(PHONES)) {
+    if (only && only !== name) continue;
+    const phone = { ...vp, hasTouch: true, isMobile: true };
+    const texts = [];
+    const grab = async (page, screen, scenes) => {
+      await shot(page, `mobile/${name}-${screen}`);
+      for (const k of scenes) texts.push(...(await page.evaluate(`(${MEASURE})('${k}')`)).map((t) => ({ ...t, screen })));
+    };
+    const visit = async (query, screen, scenes, setup, wait = 1500) => {
+      const page = await openPage(browser, base, query, phone);
+      await sleep(wait);
+      if (setup) {
+        await page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); const ui = window.__game.scene.getScene('UI'); ${setup} })()`);
+        await sleep(700);
+      }
+      await grab(page, screen, scenes);
+      await page.close();
+    };
+    const quiet = `b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {};`;
+    await visit('', 'title', ['Title']);
+    await visit('?scene=Boat', 'boat', ['UI'], `${quiet} b.sam.setPosition(b.captain.x, b.captain.y + 10);`);
+    // The guest question with the most text, and the captain's pun with its comebacks.
+    await visit('?scene=Boat', 'question', ['UI'], `${quiet}
+      const q = window.__questions.reduce((a, q) => (q.question + q.correct.text + q.sassy.text).length > (a.question + a.correct.text + a.sassy.text).length ? q : a);
+      ui.dialog([{ speaker: q.asker, text: '"' + q.question + '"' }], [q.correct.text, q.sassy.text]);`);
+    await visit('?scene=Boat', 'pun', ['UI'], `${quiet} b.captainPun(false);`);
+    await visit('?scene=Boat', 'minigame', ['UI'], `${quiet} b.encounter = null; b.offerMiniGame();`);
+    await visit('?scene=Boat', 'binoculars', ['UI'], `${quiet} b.setBinoculars(true);`);
+    await visit('?scene=Boat', 'chart', ['Chart'], `${quiet} b.openChart();`);
+    await visit('?scene=Photo&whaleId=J27', 'photo', ['Photo']);
+    await visit('?scene=Identify&whaleId=J27&quality=0.8', 'identify', ['Identify']);
+    await visit('?scene=Identify&whaleId=BCY0324&quality=0.9&view=fluke', 'identify-fluke', ['Identify']);
+    await visit('?scene=Summary', 'summary', ['Summary']);
+
+    // Cut off: any text reaching past the screen edge (1 px slack for rounding).
+    const cut = texts.filter((t) => t.x0 < -1 || t.y0 < -1 || t.x1 > vp.width + 1 || t.y1 > vp.height + 1);
+    check(cut.length === 0, `${name}: no text cut off at the screen edges (${cut.length}${cut.length ? ': ' + cut.slice(0, 4).map((t) => `${t.screen} "${t.text}"`).join(', ') : ''})`);
+    // (Place names on the chart are part of the map art and only grow a little.)
+    const small = texts.filter((t) => t.px < MIN_TEXT_PX && !t.map);
+    const minPx = Math.min(...texts.filter((t) => !t.map).map((t) => t.px));
+    check(small.length === 0, `${name}: all text at least ${MIN_TEXT_PX} px on screen (smallest ${minPx.toFixed(1)} px; ${small.length} too small${small.length ? ': ' + [...new Set(small.map((t) => `${t.screen} "${t.text}"`))].slice(0, 4).join(', ') : ''})`);
+    report[name] = { texts: texts.length, minPx: +minPx.toFixed(1) };
+  }
+  console.log(`  phones: ${JSON.stringify(report)}`);
 }

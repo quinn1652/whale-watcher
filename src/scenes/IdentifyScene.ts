@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
-import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { SPECIES_LABEL, VIEW_LABEL, getWhale, identifiable, viewFor, type IdView, type WhaleProfile } from '../data/whales';
 import { GROUPS, findWhale, groupMembers, mother, spokenId } from '../data/catalog';
 import { CLOSEUP_PX, idViewTexture, paintIdView, paintSplash, paintWhale, whaleCanvasSize } from '../art/whaleArt';
@@ -114,7 +114,7 @@ export class IdentifyScene extends Phaser.Scene {
     this.add.rectangle(px - 6, py - 6, pw + 12, ph + 12, 0xffffff).setOrigin(0);
     this.add.image(px, py, 'id-photo').setOrigin(0).setScale(S);
     this.add.text(px, py + ph + 10, `PHOTO QUALITY: ${Math.round(quality * 100)}%`, TEXT.body);
-    this.add.text(px, py + ph + 30, `SHOWS: ${VIEW_LABEL[this.view].toUpperCase()}`, { ...TEXT.body, fontSize: '10px' });
+    this.add.text(px, py + ph + 30, `SHOWS: ${VIEW_LABEL[this.view].toUpperCase()}`, { ...TEXT.body, fontSize: textPx(10) });
   }
 
   /** Small thumbnail for a family card: the whole whale, or an eye-patch close-up for eye photos. */
@@ -147,8 +147,8 @@ export class IdentifyScene extends Phaser.Scene {
     keys.forEach((key, i) => {
       const x = PANEL_X + (i % 2) * (cw + 12), y = 62 + Math.floor(i / 2) * (ch + 12);
       const bg = this.s(this.add.rectangle(x, y, cw, ch, 0xffffff).setOrigin(0).setStrokeStyle(3, PALETTE.uiAccent));
-      this.s(this.add.text(x + 10, y + 8, key, { ...TEXT.dark, fontSize: '14px' }));
-      this.s(this.add.text(x + 10, y + 28, familySubtitle(key), { ...TEXT.dark, fontSize: '8px', wordWrap: { width: cw - 20 } }));
+      this.s(this.add.text(x + 10, y + 8, key, { ...TEXT.dark, fontSize: textPx(14) }));
+      this.s(this.add.text(x + 10, y + 28, familySubtitle(key), { ...TEXT.dark, fontSize: textPx(8), wordWrap: { width: cw - 20 } }));
 
       // A few members' fins: the photographed whale is always among its family's (they're who you'd see together).
       let members = groupMembers(key).map((c) => getWhale(c.id));
@@ -159,7 +159,7 @@ export class IdentifyScene extends Phaser.Scene {
         const img = this.s(this.add.image(x + 42 + j * 72, y + ch - 8, this.thumb(m)).setOrigin(0.5, 1).setScale(CLOSEUP_PX));
         if (img.displayWidth > 70) img.setScale((CLOSEUP_PX * 70) / img.displayWidth);
       });
-      if (members.length > 3) this.s(this.add.text(x + cw - 8, y + 8, `+${members.length - 3}`, { ...TEXT.dark, fontSize: '10px' }).setOrigin(1, 0));
+      if (members.length > 3) this.s(this.add.text(x + cw - 8, y + 8, `+${members.length - 3}`, { ...TEXT.dark, fontSize: textPx(10) }).setOrigin(1, 0));
 
       this.familyCards.push({ key, x: x + cw / 2, y: y + ch / 2 });
       bg.setInteractive({ useHandCursor: true }).on('pointerdown', () => {
@@ -181,7 +181,7 @@ export class IdentifyScene extends Phaser.Scene {
       ? `YES! That's the ${actual}. Now, which one of them?`
       : `NOT QUITE: this whale is one of the ${actual} (${familySubtitle(actual)}). Now, which one?`;
     this.s(this.add.rectangle(PANEL_X, 390, GAME_WIDTH - PANEL_X - 20, 80, PALETTE.uiPanel).setOrigin(0).setStrokeStyle(2, 0xffffff));
-    this.s(this.add.text(PANEL_X + 14, 402, msg, { ...TEXT.body, fontSize: '11px', wordWrap: { width: GAME_WIDTH - PANEL_X - 50 } }));
+    this.s(this.add.text(PANEL_X + 14, 402, msg, { ...TEXT.body, fontSize: textPx(11), wordWrap: { width: GAME_WIDTH - PANEL_X - 50 } }));
     this.s(makeButton(this, GAME_WIDTH - 150, 505, 'Which whale? ▶', () => {
       this.clearStep();
       this.whaleStep();
@@ -214,7 +214,7 @@ export class IdentifyScene extends Phaser.Scene {
       const key = idViewTexture(this, c.id, viewFor(c, this.view), c.species, c.features, 72, 70);
       this.s(this.add.image(cx, cy, key).setOrigin(0).setScale(CLOSEUP_PX));
       this.s(this.add.rectangle(cx + 4, cy + 140, 137, 2, PALETTE.uiAccent).setOrigin(0));
-      this.s(this.add.text(cx + 72, cy + 160, c.id + (c.nickname ? `\n"${c.nickname}"` : ''), { ...TEXT.dark, fontSize: '11px', align: 'center' }).setOrigin(0.5));
+      this.s(this.add.text(cx + 72, cy + 160, c.id + (c.nickname ? `\n"${c.nickname}"` : ''), { ...TEXT.dark, fontSize: textPx(11), align: 'center' }).setOrigin(0.5));
       this.whaleCards.push({ id: c.id, x: cx + 72, y: cy + 100 });
       bg.setInteractive({ useHandCursor: true }).on('pointerdown', () => {
         if (answered) return;
@@ -239,7 +239,7 @@ export class IdentifyScene extends Phaser.Scene {
       ? `${both ? 'YES!' : 'Got there!'} That's ${actual.id}${actual.nickname ? ` "${actual.nickname}"` : ''}, a ${SPECIES_LABEL[actual.species]} (${actual.group}).\n\n${actual.fact}${familyLine(actual)}`
       : `NOT QUITE: that was ${actual.id}. ${HINT[this.view]}`;
     this.s(this.add.rectangle(470, 290, width - 490, 200, PALETTE.uiPanel).setOrigin(0).setStrokeStyle(2, 0xffffff));
-    this.s(this.add.text(485, 300, msg, { ...TEXT.body, fontSize: '11px', wordWrap: { width: width - 520 } }));
+    this.s(this.add.text(485, 300, msg, { ...TEXT.body, fontSize: textPx(11), wordWrap: { width: width - 520 } }));
     this.s(makeButton(this, width - 170, 505, 'Back to work', () => {
       this.scene.stop();
       this.scene.resume(SCENES.Boat);

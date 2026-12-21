@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, PALETTE, TEXT } from '../config';
+import { GAME_WIDTH, PALETTE, TEXT, textPx } from '../config';
 
 /** A chunky SNES-style menu button (used on full-screen menus/overlays). */
 export function makeButton(
@@ -10,9 +10,10 @@ export function makeButton(
   onClick: () => void,
   width = 300,
 ) {
-  const bg = scene.add.rectangle(0, 0, width, 40, PALETTE.uiAccent).setStrokeStyle(4, PALETTE.uiPanel);
   const txt = scene.add.text(0, 0, label, { ...TEXT.dark, align: 'center', wordWrap: { width: width - 16 } }).setOrigin(0.5);
-  const c = scene.add.container(x, y, [bg, txt]);
+  // Grows to fit a label that wraps (bigger phone text wraps more), so it never spills out.
+  const bg = scene.add.rectangle(0, 0, width, Math.max(40, Math.ceil(txt.height) + 16), PALETTE.uiAccent).setStrokeStyle(4, PALETTE.uiPanel);
+  const c = scene.add.container(x, y, [bg, txt]).setSize(width, bg.height);
   bg.setInteractive({ useHandCursor: true })
     .on('pointerover', () => bg.setFillStyle(0xffd36b))
     .on('pointerout', () => bg.setFillStyle(PALETTE.uiAccent))
@@ -31,7 +32,7 @@ const TOAST_GAP = 6;
 export function toast(scene: Phaser.Scene, message: string, y = 90) {
   const live = (liveToasts.get(scene) ?? []).filter((t) => t.active);
   const t = scene.add
-    .text(GAME_WIDTH / 2, 0, message, { ...TEXT.h2, fontSize: '14px', align: 'center', wordWrap: { width: 800 } })
+    .text(GAME_WIDTH / 2, 0, message, { ...TEXT.h2, fontSize: textPx(14), align: 'center', wordWrap: { width: 800 } })
     .setOrigin(0.5, 0)
     .setDepth(10000);
   const below = live.reduce((m, o) => Math.max(m, o.y + o.height + TOAST_GAP), -Infinity);

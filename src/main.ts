@@ -10,17 +10,30 @@ import { PhotoScene } from './scenes/PhotoScene';
 import { IdentifyScene } from './scenes/IdentifyScene';
 import { SummaryScene } from './scenes/SummaryScene';
 import { TouchScene } from './scenes/TouchScene';
+import { touch } from './ui/touch';
 
 // Wait for the pixel font so Phaser text doesn't render in a fallback font.
 await document.fonts.load(`16px ${FONT.pixel}`);
 
+// Phones render at the screen's real pixel density (a Pixel 7 has 2.6 device pixels per CSS
+// pixel). A canvas sized in CSS pixels gets stretched 2.6x by the phone with blocky scaling,
+// which made text uneven and hard to read. Here the canvas has one pixel per device pixel and is
+// shown at the CSS size (Phaser's zoom = 1 / density), so nothing is stretched. Scenes size
+// everything from the canvas size, so they get the extra pixels for free. Desktop keeps 1:1
+// CSS pixels (RESIZE mode), as before.
+const DPR = touch.enabled ? Math.min(4, window.devicePixelRatio || 1) : 1;
+const parentSize = () => {
+  const el = document.getElementById('game')!;
+  return { w: el.clientWidth || window.innerWidth, h: el.clientHeight || window.innerHeight };
+};
+
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
-  // Canvas matches the window 1:1 (in CSS pixels) so the browser never stretches
-  // it by a fractional amount — that stretching made scrolling pixel art shimmer.
-  width: window.innerWidth,
-  height: window.innerHeight,
+  // Canvas matches the window 1:1 (in CSS pixels on desktop, device pixels on phones) so the
+  // browser never stretches it by a fractional amount; that made scrolling pixel art shimmer.
+  width: Math.round(parentSize().w * DPR),
+  height: Math.round(parentSize().h * DPR),
   backgroundColor: PALETTE.uiPanel,
   // Nearest-neighbor scaling: keeps pixel art crisp at 3x zoom.
   pixelArt: true,
@@ -32,7 +45,7 @@ const game = new Phaser.Game({
   // fixedStep: false → physics steps every rendered frame, so movement stays smooth
   // on 120Hz displays (a fixed 60Hz step made Sam move every other frame).
   physics: { default: 'arcade', arcade: { debug: false, fixedStep: false } },
-  scale: { mode: Phaser.Scale.RESIZE },
+  scale: DPR === 1 ? { mode: Phaser.Scale.RESIZE } : { mode: Phaser.Scale.NONE, zoom: 1 / DPR },
   // Order matters: later scenes render on top (UI over Boat, Photo/Identify over UI).
   // The touch controls (phones only) go last so they're on top of everything.
   scene: [BootScene, TitleScene, BoatScene, UIScene, ChartScene, PhotoScene, IdentifyScene, SummaryScene, TouchScene],
@@ -40,10 +53,18 @@ const game = new Phaser.Game({
 
 // Phaser checks the page size every half second; on phones, re-measure right away when the
 // browser's toolbars slide away, the page goes fullscreen, or the phone turns.
-const remeasure = () => {
-  game.scale.dirty = true;
-  setTimeout(() => (game.scale.dirty = true), 250); // some Android browsers report the new size late
+// (On phones the canvas size is ours to manage: NONE mode never resizes by itself.)
+const fitCanvas = () => {
+  if (DPR === 1) return void (game.scale.dirty = true);
+  const { w, h } = parentSize();
+  const W = Math.round(w * DPR), H = Math.round(h * DPR);
+  if (W !== game.scale.width || H !== game.scale.height) game.scale.resize(W, H);
 };
+const remeasure = () => {
+  fitCanvas();
+  setTimeout(fitCanvas, 250); // some Android browsers report the new size late
+};
+window.addEventListener('resize', remeasure);
 window.visualViewport?.addEventListener('resize', remeasure);
 window.addEventListener('orientationchange', remeasure);
 document.addEventListener('fullscreenchange', remeasure);
@@ -59,4 +80,5 @@ if (import.meta.env.DEV) {
   void Promise.all([import('./data/catalog'), import('./data/whales')]).then(([catalog, whales]) => (w.__catalog = { ...catalog, ...whales }));
   void import('./state/GameState').then((m) => (w.__state = m.GameState));
   void import('./ui/touch').then((m) => (w.__touch = m.touch));
+  void import('./data/questions').then((m) => (w.__questions = m.QUESTIONS));
 }

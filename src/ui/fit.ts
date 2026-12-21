@@ -21,8 +21,15 @@ export function fitToDesign(scene: Phaser.Scene, opts: { backdrop?: number } = {
   }
 
   const textRes = () => Math.max(1, Math.ceil(designZoom(scene)));
+  // Phones (canvas in device pixels, see main.ts): text is drawn a bit bigger than it shows and
+  // scaled down smoothly. Blocky (nearest) scaling by an odd amount like 1.4x drops whole pixel
+  // rows from the pixel font, which made it hard to read. Desktop keeps the blocky look.
+  const smoothText = scene.scale.zoom !== 1;
   const crisp = (o: Phaser.GameObjects.GameObject) => {
-    if (o instanceof Phaser.GameObjects.Text) o.setResolution(textRes());
+    if (o instanceof Phaser.GameObjects.Text) {
+      o.setResolution(textRes());
+      if (smoothText) o.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    }
     if (o instanceof Phaser.GameObjects.Container) o.list.forEach(crisp);
   };
 

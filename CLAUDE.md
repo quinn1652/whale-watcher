@@ -14,7 +14,8 @@ boat chores (puke, bathrooms, dumb questions, the captain's puns).
 npm run dev         # Vite dev server (port 8080, falls back if it's taken)
 npm run build       # type-check + production build (run before every commit)
 npm run verify      # headless-Chrome checks + screenshots in .shots/ (run it as its own command, see Workflow)
-npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idmarks | fincards | questions | minigames | sightings | newtrip | startup | touch
+npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idmarks | fincards | questions | minigames | sightings | newtrip | startup | touch | mobile
+PHONE=pixel-7 npm run verify -- mobile   # every screen on one emulated phone (default: all of them)
 npm run map:data    # re-download OSM coastline → src/data/coastline.json (rarely needed)
 ```
 
@@ -60,7 +61,11 @@ Phaser 4 + TypeScript (strict, `noUnusedLocals`) + Vite. There is no test framew
 - The world camera uses a **whole-number zoom** (`worldZoom()` in BoatScene).
 - The camera is centered by hand in `POST_UPDATE` (`syncCamera`). Do **not** use `startFollow`.
 - Arcade physics runs with `fixedStep: false`.
-- The canvas uses `Scale.RESIZE` (1:1 with the window, never CSS-stretched).
+- The canvas is never CSS-stretched. Desktop uses `Scale.RESIZE` (1:1 with the window in CSS px).
+  Phones use `Scale.NONE` with `zoom: 1 / devicePixelRatio` and a canvas of one pixel per *device*
+  pixel, resized by hand in main.ts (`fitCanvas`). A CSS-px canvas got stretched ~2.6x by the
+  phone, which made text blocky and unreadable. So on phones `scale.width/height` are device px
+  and `scale.zoom` converts to CSS px.
 - Scroll positions such as the sea's `tilePosition` are rounded.
 - `render.skipUnreadyShaders: true` (main.ts): Phaser 4 compiles each shader the first time
   something needs it, which froze the first seconds of a trip on a real GPU. Headless checks use
@@ -73,6 +78,14 @@ thumb size, inside the safe areas. Shared state lives in `src/ui/touch.ts` (`tou
 `touch.pressed`. Use `hint(desktop, mobile)` for any on-screen text that names a key. Touch must
 never change desktop behavior: the controls appear only on coarse-pointer devices or after a
 real touch, and the `touch` check emulates a phone.
+
+**Phone text:** the design box shrinks to ~0.7x on a phone, so screen text sizes go through
+`textPx(n)` (config.ts): unchanged on desktop, 30% bigger (min 12 px) on touch devices. Use it for
+any new `fontSize` in an overlay scene, and lay out text by measured `height`/`width`, not fixed
+offsets (the popup, chart list and minimap label do). Phone text is scaled smoothly (LINEAR, in
+`fitToDesign`); desktop text stays blocky. The `mobile` check runs every screen on five phones at
+their real pixel density (`.shots/mobile/`), fails on text cut off at the screen edge or under
+7.5 CSS px, and is the place to look before changing any screen layout.
 
 **Overlay scenes** (UI, Chart, Photo, Identify, Title, Summary) lay out in a 960×540 design box
 and call `fitToDesign(this)` from `src/ui/fit.ts`. Pointer input must use `pointer.worldX/worldY`,

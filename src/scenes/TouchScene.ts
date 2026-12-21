@@ -6,7 +6,8 @@ import { canGoFullscreen, goFullscreen, safeInsets, touch } from '../ui/touch';
  * TOUCH CONTROLS (phones and tablets only; see ui/touch.ts).
  *
  * Runs on top of every other scene for the whole game. It is NOT laid out in the 960×540 design
- * box: the joystick and button sit in the real screen corners at thumb size (CSS px), inside the
+ * box: the joystick and button sit in the real screen corners at thumb size (CSS px; the camera
+ * zooms by the screen's pixel density), inside the
  * iPhone safe areas.
  *  - Bottom left: a floating joystick. It appears where the thumb lands and walks Sam.
  *  - Bottom right: the action button. On the boat it does the current interaction (and is held
@@ -65,7 +66,7 @@ export class TouchScene extends Phaser.Scene {
     this.zone.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.joyId !== -1) return;
       this.joyId = p.id;
-      this.base = { x: p.x, y: p.y };
+      this.base = { x: p.worldX, y: p.worldY };
       this.moveStick(p);
     });
     this.button.on('pointerdown', (p: Phaser.Input.Pointer) => {
@@ -94,9 +95,12 @@ export class TouchScene extends Phaser.Scene {
   }
 
   private layout() {
-    const w = this.scale.width, h = this.scale.height;
+    // Laid out in CSS px: on a phone the canvas has several device pixels per CSS pixel
+    // (see main.ts), so the camera zooms by that much from the top-left corner.
+    const dpr = 1 / this.scale.zoom;
+    const w = this.scale.width / dpr, h = this.scale.height / dpr;
     const ins = safeInsets();
-    this.cameras.main.setSize(w, h);
+    this.cameras.main.setSize(this.scale.width, this.scale.height).setOrigin(0, 0).setZoom(dpr).setScroll(0, 0);
     // The joystick can start anywhere in the lower-left part of the screen.
     this.zone.setPosition(0, h * 0.35).setSize(w * 0.45, h * 0.65);
     this.zone.input!.hitArea.setTo(0, 0, w * 0.45, h * 0.65);
@@ -108,7 +112,7 @@ export class TouchScene extends Phaser.Scene {
   }
 
   private moveStick(p: Phaser.Input.Pointer) {
-    let dx = p.x - this.base.x, dy = p.y - this.base.y;
+    let dx = p.worldX - this.base.x, dy = p.worldY - this.base.y;
     const d = Math.hypot(dx, dy);
     if (d > BASE_R) {
       dx *= BASE_R / d;
@@ -138,7 +142,9 @@ export class TouchScene extends Phaser.Scene {
     if (mode === 'photo' && !this.scene.isActive(SCENES.Photo)) mode = 'none';
     if (!touch.enabled) mode = 'none';
 
-    this.fsButton.setVisible(touch.enabled && canGoFullscreen());
+    // Only on the title and walking around the boat: elsewhere that corner holds menus and photos.
+    const fsHere = this.scene.isActive(SCENES.Title) || mode === 'walk';
+    this.fsButton.setVisible(touch.enabled && fsHere && canGoFullscreen());
 
     const walking = mode === 'walk';
     this.zone.setVisible(walking);
