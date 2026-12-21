@@ -3,8 +3,8 @@ import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { SPECIES_LABEL, VIEW_LABEL, getWhale, identifiable, viewFor, type IdView, type WhaleProfile } from '../data/whales';
 import { GROUPS, findWhale, groupMembers, mother, spokenId } from '../data/catalog';
-import { CLOSEUP_PX, idViewTexture, paintIdView, paintSplash, paintWhale, whaleCanvasSize } from '../art/whaleArt';
-import { canvasTexture, rng } from '../art/pixelKit';
+import { CLOSEUP_PX, idViewTexture, paintPhoto, shotFaults, shotFromQuality, type PhotoShot } from '../art/whaleArt';
+import { canvasTexture } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
 import { makeButton } from '../ui/widgets';
 
@@ -16,12 +16,12 @@ function familyLine(w: WhaleProfile): string {
   return `\nMom: ${id}${m.names[0] ? ` "${m.names[0]}"` : ''}`;
 }
 
-/** "Loon's family" / "J pod" — the line under a family's name on its card. */
-function familySubtitle(key: string): string {
+/** "J pod · Loon's family · 5 whales": the line under a family's name (`pod: false` on the small cards). */
+function familySubtitle(key: string, pod = true): string {
   const g = GROUPS.find((x) => x.key === key);
   const boss = g?.matriarch ? findWhale(g.matriarch) : undefined;
   const parts: string[] = [];
-  if (g?.pod) parts.push(`${g.pod} pod`);
+  if (pod && g?.pod) parts.push(`${g.pod} pod`);
   if (boss?.names[0]) parts.push(`${boss.names[0]}'s family`);
   const n = groupMembers(key).length;
   parts.push(`${n} whale${n === 1 ? '' : 's'}`);
@@ -49,13 +49,15 @@ const HINT: Record<IdView, string> = {
  *  2. Which whale? The photographed whale's own family members (plus others if the
  *     family is small), each shown the same way as the photo: fin + saddle patch, eye
  *     patch, or fluke underside.
- * Low-quality photos are partly hidden by splash, making both harder.
+ * The photo is the shot as it was taken (`PhotoShot`): bad timing sinks the fin, bad aim
+ * cuts it off at the edge, distance blurs it, a breach smears it. That makes both steps harder.
  *
  * The cards on screen are exposed for `npm run verify` as `familyCards` / `whaleCards`.
  */
 export class IdentifyScene extends Phaser.Scene {
   private whale!: WhaleProfile;
   private quality = 0;
+  private shot!: PhotoShot;
   /** Which feature the photo shows. */
   view: IdView = 'side';
   /** Objects of the current step; cleared when the next step starts. */
@@ -68,10 +70,11 @@ export class IdentifyScene extends Phaser.Scene {
     super(SCENES.Identify);
   }
 
-  create(data: { whaleId: string; quality: number; view?: string }) {
+  create(data: { whaleId: string; quality: number; view?: string; shot?: PhotoShot }) {
     fitToDesign(this, { backdrop: PALETTE.uiPanel });
     this.whale = getWhale(data.whaleId);
     this.quality = data.quality;
+    this.shot = data.shot ?? shotFromQuality(data.quality);
     this.view = viewFor(this.whale, data.view ?? (this.whale.features.fluke ? 'fluke' : 'side'));
     this.stepObjects = [];
     this.familyCorrect = null;
@@ -103,30 +106,16 @@ export class IdentifyScene extends Phaser.Scene {
     if (this.textures.exists('id-photo')) this.textures.remove('id-photo');
     canvasTexture(this, 'id-photo', aw, ah, (ctx) => {
       const zoom = { side: 0.8, eye: 0.75, fluke: 0.95 }[this.view];
-      paintIdView(ctx, this.view, whale.species, whale.features, 0, 0, aw, ah, zoom, 3);
-      const r = rng(Math.round(quality * 1000) + 17);
-      if (quality < 0.7) {
-        // Splash obscuring the photo — worse photos hide more.
-        const blobs = Math.round((1 - quality) * 10);
-        for (let i = 0; i < blobs; i++) paintSplash(ctx, 30 + r() * (aw - 60), 30 + r() * 70, 25 + r() * 30, 15 + r() * 20);
-      }
+      paintPhoto(ctx, this.view, whale.species, whale.features, 0, 0, aw, ah, zoom, this.shot);
     });
     this.add.rectangle(px - 6, py - 6, pw + 12, ph + 12, 0xffffff).setOrigin(0);
     this.add.image(px, py, 'id-photo').setOrigin(0).setScale(S);
-    this.add.text(px, py + ph + 10, `PHOTO QUALITY: ${Math.round(quality * 100)}%`, TEXT.body);
-    this.add.text(px, py + ph + 30, `SHOWS: ${VIEW_LABEL[this.view].toUpperCase()}`, { ...TEXT.body, fontSize: textPx(10) });
-  }
-
-  /** Small thumbnail for a family card: the whole whale, or an eye-patch close-up for eye photos. */
-  private thumb(w: WhaleProfile) {
-    if (this.view === 'eye') return idViewTexture(this, w.id, 'eye', w.species, w.features, 34, 28);
-    const key = `id-thumb-${w.id}`;
-    const scale = 0.3, body = 0.4;
-    if (!this.textures.exists(key)) {
-      const { w: tw, h: th, ox, oy } = whaleCanvasSize(w.species, w.features, scale, body);
-      canvasTexture(this, key, tw, th, (ctx) => paintWhale(ctx, w.species, w.features, ox, oy, scale, body));
+    const q = this.add.text(px, py + ph + 10, `PHOTO QUALITY: ${Math.round(quality * 100)}%`, TEXT.body);
+    const shows = this.add.text(px, q.y + q.height + 6, `SHOWS: ${VIEW_LABEL[this.view].toUpperCase()}`, { ...TEXT.body, fontSize: textPx(10) });
+    const faults = shotFaults(this.shot);
+    if (faults.length) {
+      this.add.text(px, shows.y + shows.height + 6, faults.join(' · '), { ...TEXT.body, fontSize: textPx(10), color: '#f2b134', wordWrap: { width: pw } });
     }
-    return key;
   }
 
   // -------------------------------------------------------------------------
@@ -139,27 +128,28 @@ export class IdentifyScene extends Phaser.Scene {
 
     const decoys = Phaser.Utils.Array.Shuffle(
       GROUPS.filter((g) => g.species === this.whale.species && g.key !== actual && isRealFamily(g.key) && groupMembers(g.key).length > 0),
-    ).slice(0, 3).map((g) => g.key);
+    ).slice(0, 2).map((g) => g.key);
     const keys = Phaser.Utils.Array.Shuffle([actual, ...decoys]);
 
-    const cw = 230, ch = 150;
+    // One row per family: its name on the left, two of its members' ID views on the right,
+    // shown the same way as the photo so the marks can be compared.
+    const cw = GAME_WIDTH - PANEL_X - 20, ch = 100, tw = 70, th = 46;
     let answered = false;
     keys.forEach((key, i) => {
-      const x = PANEL_X + (i % 2) * (cw + 12), y = 62 + Math.floor(i / 2) * (ch + 12);
+      const x = PANEL_X, y = 56 + i * (ch + 10);
       const bg = this.s(this.add.rectangle(x, y, cw, ch, 0xffffff).setOrigin(0).setStrokeStyle(3, PALETTE.uiAccent));
-      this.s(this.add.text(x + 10, y + 8, key, { ...TEXT.dark, fontSize: textPx(14) }));
-      this.s(this.add.text(x + 10, y + 28, familySubtitle(key), { ...TEXT.dark, fontSize: textPx(8), wordWrap: { width: cw - 20 } }));
+      const textW = cw - 2 * (tw * CLOSEUP_PX + 6) - 20;
+      const name = this.s(this.add.text(x + 10, y + 8, key, { ...TEXT.dark, fontSize: textPx(14) }));
+      this.s(this.add.text(x + 10, name.y + name.height + 4, familySubtitle(key, false), { ...TEXT.dark, fontSize: textPx(8), wordWrap: { width: textW } }));
 
-      // A few members' fins: the photographed whale is always among its family's (they're who you'd see together).
+      // The photographed whale is always among its family's (they're who you'd see together).
       let members = groupMembers(key).map((c) => getWhale(c.id));
       if (key === actual) members = [this.whale, ...members.filter((m) => m.catalog !== this.whale.catalog)];
-      const shown = (key === actual ? [members[0], ...Phaser.Utils.Array.Shuffle(members.slice(1))] : Phaser.Utils.Array.Shuffle([...members]))
-        .slice(0, 3);
+      const shown = (key === actual ? [members[0], ...Phaser.Utils.Array.Shuffle(members.slice(1))] : Phaser.Utils.Array.Shuffle([...members])).slice(0, 2);
       Phaser.Utils.Array.Shuffle(shown).forEach((m, j) => {
-        const img = this.s(this.add.image(x + 42 + j * 72, y + ch - 8, this.thumb(m)).setOrigin(0.5, 1).setScale(CLOSEUP_PX));
-        if (img.displayWidth > 70) img.setScale((CLOSEUP_PX * 70) / img.displayWidth);
+        const ix = x + cw - (2 - j) * (tw * CLOSEUP_PX + 6) - 4;
+        this.s(this.add.image(ix, y + 4, idViewTexture(this, m.id, viewFor(m, this.view), m.species, m.features, tw, th)).setOrigin(0).setScale(CLOSEUP_PX));
       });
-      if (members.length > 3) this.s(this.add.text(x + cw - 8, y + 8, `+${members.length - 3}`, { ...TEXT.dark, fontSize: textPx(10) }).setOrigin(1, 0));
 
       this.familyCards.push({ key, x: x + cw / 2, y: y + ch / 2 });
       bg.setInteractive({ useHandCursor: true }).on('pointerdown', () => {

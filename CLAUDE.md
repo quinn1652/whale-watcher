@@ -105,7 +105,10 @@ per-pixel noise to new art. Use more ramp steps (`blendRamp`) when a big gradien
 - Character sheets use frames `down0 down1 up0 up1 side0 side1`, with the side frames facing right.
 - Whales in Photo and Identify are drawn from each whale's `FinFeatures`. A photo shows one ID
   view (`side` fin + saddle, `eye` patch from a spy-hop, or a humpback `fluke`), and the ID
-  cards show the same view (`paintIdView`). Keep nicks, saddle shapes, eye patches and fluke
+  cards show the same view (`paintIdView`).
+  The ID photo is the shot as taken (`PhotoShot` → `paintPhoto`): bad timing sinks the
+  feature under the water line, bad aim cuts it off at the frame edge, distance makes it
+  blocky, a breach smears it. No splash overlays: that's not how real ID photos fail. Keep nicks, saddle shapes, eye patches and fluke
   patterns readable on the small cards, since telling individuals apart is the whole
   mechanic; the `idmarks` check paints family galleries to eyeball, and `fincards` saves every
   fin-card whale's ID card to `.shots/fincards/` to compare with the references.

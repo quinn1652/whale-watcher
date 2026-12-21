@@ -5,7 +5,7 @@ import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { GAME_YEAR, getWhale, type IdView, type WhaleProfile } from '../data/whales';
 import { travelCompanions } from '../data/catalog';
 import { getLocation } from '../data/geo';
-import { CLOSEUP_PX, SURFACED_BACK, flukeTexture, paintSea, paintSky, splashTexture, uprightWhaleTexture, whaleTexture, type WhaleTex } from '../art/whaleArt';
+import { CLOSEUP_PX, SURFACED_BACK, flukeTexture, paintSea, paintSky, shotFromQuality, splashTexture, uprightWhaleTexture, whaleTexture, type PhotoShot, type WhaleTex } from '../art/whaleArt';
 import { singular, wildlifeKind, wildlifeTextures, type WildlifeKind } from '../art/wildlifeArt';
 import { canvasTexture } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
@@ -107,7 +107,7 @@ export class PhotoScene extends Phaser.Scene {
   exposure = 0;
   private shotsLeft = SHOTS;
   /** Best photo of each whale so far, and which feature it shows. */
-  private best = new Map<string, { q: number; view: IdView }>();
+  private best = new Map<string, { q: number; view: IdView; shot: PhotoShot }>();
   private waves = 0;
   private photographed = new Set<string>();
   private shotsText!: Phaser.GameObjects.Text;
@@ -681,13 +681,17 @@ export class PhotoScene extends Phaser.Scene {
         : w.mode === 'lunge' ? w.img.y + 20 * w.scale
         : w.mode === 'fluke' ? w.img.y - w.fluke!.hw * 0.3 * S
         : w.img.y - finH * 0.4;
-      const centered = Phaser.Math.Clamp(1 - (Math.abs(vx - ax) / 150 + Math.abs(vy - ay) / 130), 0, 1);
-      const closeness = 0.55 + 0.45 * Phaser.Math.Clamp((w.scale - 0.3) / 0.42, 0, 1);
+      const fx = (vx - ax) / 150, fy = (vy - ay) / 130;
+      const centered = Phaser.Math.Clamp(1 - (Math.abs(fx) + Math.abs(fy)), 0, 1);
+      const near = Phaser.Math.Clamp((w.scale - 0.3) / 0.42, 0, 1);
+      const closeness = 0.55 + 0.45 * near;
       const blur = w.mode === 'breach' ? 0.7 : 1;
       const finOnly = w.view === 'side' && w.profile.features.fluke ? HUMPBACK_FIN_ID : 1;
       const q = Math.pow(w.e, 1.5) * centered * closeness * blur * finOnly;
       const id = w.profile.id;
-      if (q > (this.best.get(id)?.q ?? 0)) this.best.set(id, { q, view: w.view });
+      // What the photo will look like in the ID guide: the same timing, aim and distance.
+      const shot: PhotoShot = { e: w.e, fx, fy, res: 0.4 + 0.6 * near, blur: w.mode === 'breach' };
+      if (q > (this.best.get(id)?.q ?? 0)) this.best.set(id, { q, view: w.view, shot });
       if (q > bestQ) [bestQ, bestView] = [q, w.view];
       if (centered > 0.35 && !w.bonusTaken && (w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge')) {
         w.bonusTaken = true;
@@ -729,8 +733,8 @@ export class PhotoScene extends Phaser.Scene {
     this.finished = true;
     toast(this, 'Long dive… let’s check the photos!', 200);
     // The best photo of any whale goes to the ID guide (the encounter whale wins ties).
-    let id = this.whale.id, best = this.best.get(id) ?? { q: 0, view: this.whale.features.fluke ? 'fluke' : 'side' as IdView };
+    let id = this.whale.id, best = this.best.get(id) ?? { q: 0, view: this.whale.features.fluke ? 'fluke' : 'side' as IdView, shot: shotFromQuality(0.1) }; // no whale photo: a far, half-sunk fin from the burst
     for (const [other, b] of this.best) if (b.q > best.q + 0.05) [id, best] = [other, b];
-    this.time.delayedCall(1500, () => this.scene.start(SCENES.Identify, { whaleId: id, quality: best.q, view: best.view }));
+    this.time.delayedCall(1500, () => this.scene.start(SCENES.Identify, { whaleId: id, quality: best.q, view: best.view, shot: best.shot }));
   }
 }

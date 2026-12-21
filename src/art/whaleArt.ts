@@ -758,8 +758,20 @@ export function flukeTexture(scene: Phaser.Scene, id: string, p: FlukePattern, s
  */
 export function paintIdView(ctx: Ctx, view: IdView, species: Species, f: FinFeatures, x: number, y: number, w: number, h: number, zoom = 1, seed = 5) {
   // The subject is painted on its own canvas first so its outline works, then laid over the sky.
+  const { sub, water } = idSubject(view, species, f, w, h, zoom);
+  paintSky(ctx, x, y, w, water, seed);
+  ctx.drawImage(sub, 0, 0, w, water, x, y, w, water);
+  paintSea(ctx, x, y + water, w, h - water, seed + 1);
+}
+
+/**
+ * The subject of an ID view on a transparent canvas, and where the water line is. The canvas is
+ * `pad` px wider on each side (framed the same), so a shifted photo shows the rest of the whale
+ * instead of a cut edge.
+ */
+function idSubject(view: IdView, species: Species, f: FinFeatures, w: number, h: number, zoom: number, pad = 0) {
   const sub = document.createElement('canvas');
-  sub.width = w;
+  sub.width = w + 2 * pad;
   sub.height = h;
   const sctx = sub.getContext('2d')!;
   sctx.imageSmoothingEnabled = false;
@@ -767,24 +779,100 @@ export function paintIdView(ctx: Ctx, view: IdView, species: Species, f: FinFeat
   if (view === 'fluke' && f.fluke) {
     water = Math.round(h * 0.78);
     const scale = ((w * 0.42 * CLOSEUP_PX) / 100) * zoom;
-    paintFluke(sctx, f.fluke, Math.round(w / 2), water - Math.round(flukeHalf(scale) * 0.12), scale);
+    paintFluke(sctx, f.fluke, pad + Math.round(w / 2), water - Math.round(flukeHalf(scale) * 0.12), scale);
   } else if (view === 'eye') {
     const scale = (h / 48) * zoom;
     const sh = whaleShape(species, f, scale, 1);
     const ex = Math.round(w * 0.55), ey = Math.round(h * 0.42);
     water = Math.round(ey + sh.eyePatch.r * 0.75);
-    paintWhale(sctx, species, f, Math.round(ex - sh.eyePatch.x), Math.round(ey - sh.eyePatch.y), scale, 1);
+    paintWhale(sctx, species, f, pad + Math.round(ex - sh.eyePatch.x), Math.round(ey - sh.eyePatch.y), scale, 1);
   } else {
     // Framed like a surfacing at its peak: the tallest fin fits, and enough back shows above
     // the water for the whole saddle patch.
     water = Math.round(h * 0.88);
     const s = ((water - 3) / (125 + SURFACED_BACK)) * zoom; // art px per design unit (fin tip ≤ 125s above its base)
     const scale = s * CLOSEUP_PX;
-    paintWhale(sctx, species, f, Math.round(w * 0.3), water - Math.round(SURFACED_BACK * s), scale, 1);
+    paintWhale(sctx, species, f, pad + Math.round(w * 0.3), water - Math.round(SURFACED_BACK * s), scale, 1);
   }
-  paintSky(ctx, x, y, w, water, seed);
-  ctx.drawImage(sub, 0, 0, w, water, x, y, w, water);
-  paintSea(ctx, x, y + water, w, h - water, seed + 1);
+  return { sub, water };
+}
+
+/**
+ * How a photo was taken, as the photo shows it. Bad ID photos in real life aren't splashed;
+ * they're badly timed (the fin half under, the saddle not up yet), badly aimed (the fin
+ * cut off at the edge), too far (a blurry, blocky crop) or blurred by motion.
+ */
+export interface PhotoShot {
+  /** How far the ID feature was out of the water (0..1). */
+  e: number;
+  /** Where the viewfinder was relative to the feature, as a fraction of the frame (+ = right / below). */
+  fx: number;
+  fy: number;
+  /** Resolution left after cropping in (1 = close, ~0.4 = far away). */
+  res: number;
+  /** Motion blur (a breach). */
+  blur: boolean;
+}
+
+/** A plausible shot for a bare quality number (dev URLs like `?scene=Identify&quality=0.4`). */
+export function shotFromQuality(q: number): PhotoShot {
+  const k = Math.cbrt(Phaser.Math.Clamp(q, 0, 1));
+  return { e: k, fx: (1 - k) * 0.6, fy: -(1 - k) * 0.3, res: 0.4 + 0.6 * k, blur: false };
+}
+
+/** What went wrong with a shot, in a few words each (empty for a good one). */
+export function shotFaults(s: PhotoShot): string[] {
+  const out: string[] = [];
+  if (s.e < 0.85) out.push(s.e < 0.4 ? 'Mostly underwater' : 'Timing a bit off');
+  if (Math.abs(s.fx) + Math.abs(s.fy) > 0.25) out.push('Off-center');
+  if (s.res < 0.65) out.push('Far away');
+  if (s.blur) out.push('Motion blur');
+  return out;
+}
+
+/**
+ * Paint a photo as it was taken: the ID view, sunk by the timing, shifted by the aim, blurred
+ * by motion, and at the resolution the distance left. Paints the whole w×h area at (x, y).
+ */
+export function paintPhoto(ctx: Ctx, view: IdView, species: Species, f: FinFeatures, x: number, y: number, w: number, h: number, zoom: number, shot: PhotoShot, seed = 3) {
+  const pad = w;
+  const { sub, water } = idSubject(view, species, f, w, h, zoom, pad);
+  const shotC = document.createElement('canvas');
+  shotC.width = w;
+  shotC.height = h;
+  const c = shotC.getContext('2d')!;
+  c.imageSmoothingEnabled = false;
+  // Aim: the subject moves the opposite way from where the viewfinder was.
+  const sx = Math.round(-shot.fx * w * 0.55), sy = Math.round(-shot.fy * h * 0.35);
+  const wl = Phaser.Math.Clamp(water + sy, 0, h);
+  if (wl > 0) paintSky(c, 0, 0, w, wl, seed);
+  if (wl < h) paintSea(c, 0, wl, w, h - wl, seed + 1);
+  // Timing: the less it was out of the water, the more of it is below the water line.
+  const sink = Math.round((1 - Phaser.Math.Clamp(shot.e, 0, 1)) * water);
+  const show = water - sink;
+  if (show > 0) {
+    if (shot.blur) {
+      c.globalAlpha = 0.35;
+      for (const d of [-4, 4]) c.drawImage(sub, 0, 0, sub.width, show, sx + d - pad, sy + sink, sub.width, show);
+      c.globalAlpha = 1;
+    }
+    c.drawImage(sub, 0, 0, sub.width, show, sx - pad, sy + sink, sub.width, show);
+  }
+  // Distance: a far whale is a small crop, blown up. Average down, then scale up in blocks.
+  const res = Phaser.Math.Clamp(shot.res, 0.2, 1);
+  if (res < 0.97) {
+    const lw = Math.max(8, Math.round(w * res)), lh = Math.max(6, Math.round(h * res));
+    const low = document.createElement('canvas');
+    low.width = lw;
+    low.height = lh;
+    const l = low.getContext('2d')!;
+    l.imageSmoothingEnabled = true;
+    l.imageSmoothingQuality = 'high';
+    l.drawImage(shotC, 0, 0, lw, lh);
+    c.clearRect(0, 0, w, h);
+    c.drawImage(low, 0, 0, lw, lh, 0, 0, w, h);
+  }
+  ctx.drawImage(shotC, x, y);
 }
 
 /** Cached texture of one ID view (see paintIdView). */

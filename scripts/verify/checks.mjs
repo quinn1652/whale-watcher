@@ -72,10 +72,11 @@ export async function closeups(browser, base) {
   await shot(page, 'photo-peak');
   await page.close();
 
-  for (const [id, q] of [['J26', 0.9], ['T65A', 0.3], ['BCY0324', 0.95]]) {
-    page = await openPage(browser, base, `?scene=Identify&whaleId=${id}&quality=${q}`);
+  // Bad photos look like real bad photos: sunk by timing, cut off by aim, blocky from distance.
+  for (const [id, q, view] of [['J26', 0.9], ['T65A', 0.3], ['BCY0324', 0.95], ['J27', 0.25, 'eye'], ['BCY0324', 0.4, 'fluke'], ['J26', 0.05]]) {
+    page = await openPage(browser, base, `?scene=Identify&whaleId=${id}&quality=${q}${view ? `&view=${view}` : ''}`);
     await sleep(1200);
-    await shot(page, `id-${id}-${q}`);
+    await shot(page, `id-${id}-${q}${view ? `-${view}` : ''}`);
     await page.close();
   }
 }
@@ -505,7 +506,7 @@ export async function identify(browser, base) {
   await sleep(1200);
   await shot(page, 'identify-family');
   let st = await page.evaluate(scene(`return { fam: s.familyCards.map((c) => c.key), whales: s.whaleCards.length, group: s.whale.catalog.group };`));
-  check(st.fam.length === 4 && st.fam.includes(st.group) && st.whales === 0, `orcas start with the family step (${st.fam.join(', ')}; right: ${st.group})`);
+  check(st.fam.length === 3 && st.fam.includes(st.group) && st.whales === 0, `orcas start with the family step (${st.fam.join(', ')}; right: ${st.group})`);
   let card = await page.evaluate(scene(`return s.familyCards.find((c) => c.key === s.whale.catalog.group);`));
   await page.mouse.click(card.x, card.y);
   await sleep(300);
