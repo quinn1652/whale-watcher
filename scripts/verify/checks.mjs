@@ -193,6 +193,52 @@ export async function dialog(browser, base) {
   await sleep(300);
   await shot(page, 'dialog-wrapped-choices');
   await page.close();
+
+  // One dialog at a time. "Pun back!" opens Sam's comeback right as the pun closes; the pun's
+  // delayed "not busy" used to fire under the comeback, so talking to the captain again
+  // stacked a second dialog on top of it.
+  const p2 = await openPage(browser, base, '?scene=Boat');
+  const boat = (fn) => p2.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); const ui = window.__game.scene.getScene('UI'); ${fn} })()`);
+  // Open dialogs = their full-width click zones; visible dialog text by content.
+  const state = () => boat(`return {
+    open: ui.children.list.filter((o) => o.type === 'Zone' && o.input && o.width === 920).length,
+    busy: ui.busy,
+    texts: (function all(list) { return list.flatMap((o) => o.type === 'Container' ? all(o.list) : o.type === 'Text' && o.visible ? [o.text] : []); })(ui.children.list),
+  };`);
+  await sleep(1500);
+  await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {}; b.sam.setPosition(b.captain.x, b.captain.y + 10);`);
+  await sleep(200);
+  await p2.keyboard.press('e'); // chat with the captain
+  await sleep(500);
+  await p2.keyboard.press('ArrowDown'); await p2.keyboard.press('ArrowDown');
+  await p2.keyboard.press('Enter'); // "Pun back!"
+  await sleep(450); // well past the old 150 ms "not busy" timer
+  const comeback = await state();
+  await p2.keyboard.press('e'); // impatient: talk to the captain again
+  await sleep(300);
+  const again = await state();
+  // (E just moves the comeback on to the captain's "Ha! Touché." instead of starting a new pun.)
+  check(comeback.busy && comeback.open === 1 && comeback.texts.includes('SAM') && again.open === 1 && again.texts.includes('Ha! Touché.'),
+    `a "Pun back!" comeback keeps the UI busy; E moves it on instead of stacking a new dialog (${JSON.stringify({ busy: comeback.busy, open: [comeback.open, again.open], line: again.texts.includes('Ha! Touché.') })})`);
+  // Finish the comeback; then the UI frees up.
+  await p2.keyboard.press('Enter'); await sleep(400);
+  const done = await state();
+  check(done.open === 0 && !done.busy, `after the last line the UI is free again (${JSON.stringify({ open: done.open, busy: done.busy })})`);
+
+  // A dialog opened while another is up replaces it: its text is cleared, never two boxes.
+  await boat(`ui.dialog([{ speaker: 'OLD SPEAKER', text: 'old conversation text' }], ['old choice A', 'old choice B']); ui.dialog([{ speaker: 'NEW SPEAKER', text: 'new text' }]); return null;`);
+  await sleep(300);
+  const swapped = await state();
+  check(swapped.open === 1 && !swapped.texts.some((t) => t.startsWith('old')) && swapped.texts.includes('NEW SPEAKER'),
+    `a new dialog replaces the open one and clears its text (${JSON.stringify({ open: swapped.open, old: swapped.texts.filter((t) => t.startsWith('old') || t === 'OLD SPEAKER') })})`);
+  // …and a pop-up too.
+  await p2.keyboard.press('Enter'); await sleep(400);
+  await boat(`ui.popup('OLD POPUP', 'old popup text', ['yes', 'no']); ui.dialog([{ speaker: 'AFTER POPUP', text: 'hi' }]); return null;`);
+  await sleep(300);
+  const afterPopup = await state();
+  check(!afterPopup.texts.includes('OLD POPUP') && afterPopup.open === 1, `a dialog replaces an open pop-up (${JSON.stringify({ popupGone: !afterPopup.texts.includes('OLD POPUP'), open: afterPopup.open })})`);
+  await shot(p2, 'dialog-single');
+  await p2.close();
 }
 
 /**
@@ -1103,6 +1149,30 @@ export async function touch(browser, base) {
   await sleep(400);
   const chartClosed = await page.evaluate(`!window.__game.scene.isActive('Chart') && window.__game.scene.isActive('Boat')`);
   check(chartOpen && chartClosed, `tapping the minimap opens the chart, a tap closes it (${chartOpen}, ${chartClosed})`);
+  await page.close();
+
+  // Dialog answers on touch: the first tap highlights, a second tap on the same one picks it.
+  page = await openPage(browser, base, '?scene=Boat', phone);
+  await sleep(1500);
+  await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {};`);
+  const choicesAt = () => page.evaluate(`(() => {
+    const ui = window.__game.scene.getScene('UI'), c = ui.cameras.main, z = c.zoom * window.__game.scale.zoom;
+    const texts = ui.children.list.filter((o) => o.type === 'Text' && o.input && o.input.enabled && o.visible);
+    const hint = ui.children.list.find((o) => o.type === 'Text' && o.text === 'Tap again to choose');
+    return { pts: texts.map((t) => { const b = t.getBounds(); return { x: (b.centerX - c.worldView.x) * z, y: (b.centerY - c.worldView.y) * z, color: t.style.color }; }), hint: !!hint?.visible };
+  })()`);
+  await page.evaluate(`window.__pick = undefined; window.__game.scene.getScene('UI').dialog([{ speaker: 'Guest', text: 'Pick one?' }], ['First answer', 'Second answer']).then((i) => (window.__pick = i)); null;`);
+  await sleep(500);
+  let ch = await choicesAt();
+  await ts.tap(ch.pts[1].x, ch.pts[1].y);
+  await sleep(300);
+  const afterOne = { pick: await page.evaluate(`window.__pick`), ...(await choicesAt()) };
+  await shot(page, 'touch-dialog-highlight');
+  await ts.tap(afterOne.pts[1].x, afterOne.pts[1].y);
+  await sleep(300);
+  const pick = await page.evaluate(`window.__pick`);
+  check(afterOne.pick === undefined && afterOne.hint && afterOne.pts[1].color === '#f2b134' && pick === 1,
+    `a dialog answer: first tap highlights it (still open, hint shown), second tap picks it (${JSON.stringify({ first: afterOne.pick ?? 'open', hint: afterOne.hint, lit: afterOne.pts[1].color, pick })})`);
   await page.close();
 
   // Photo mode: drag to aim, only the 📷 button shoots.

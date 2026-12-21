@@ -49,6 +49,7 @@ export class UIScene extends Phaser.Scene {
     // Phaser reuses this scene object between trips, so reset its state here. The last trip
     // ended with the UI stopped mid-dialog, before its "not busy" timer could fire.
     this.busy = false;
+    this.tearDownModal = null;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.ready = false;
       this.busy = false;
@@ -151,13 +152,43 @@ export class UIScene extends Phaser.Scene {
   }
 
   /**
+   * Only one dialog or pop-up is ever on screen. Opening one tears down whatever is still open
+   * (its text, buttons and key handler) without resolving it, so the conversation that opened it
+   * just stops there. `modalSeq` numbers each one, so a closing dialog's delayed "not busy"
+   * can't fire while the next one (a "Pun back!" comeback, a guest's reaction...) is showing.
+   */
+  private modalSeq = 0;
+  private tearDownModal: (() => void) | null = null;
+
+  private openModal(tearDown: () => void): number {
+    this.tearDownModal?.();
+    this.tearDownModal = tearDown;
+    this.busy = true;
+    this.setPrompt(null);
+    return ++this.modalSeq;
+  }
+
+  private closeModal(seq: number) {
+    if (seq !== this.modalSeq) return; // already replaced by a newer one
+    this.tearDownModal = null;
+    // Let the key-up happen before the boat can react to E again.
+    this.time.delayedCall(150, () => {
+      if (seq === this.modalSeq && !this.tearDownModal) this.busy = false;
+    });
+  }
+
+  /**
    * A pop-up announcement in the middle of the screen (dims the game behind it), with
    * buttons side by side. Click a button, or pick with ←/→ and confirm with Enter/E/Space.
    * Resolves with the chosen index.
    */
   popup(title: string, text: string, choices: string[]): Promise<number> {
-    this.busy = true;
-    this.setPrompt(null);
+    const seq = this.openModal(() => {
+      done = true;
+      this.input.keyboard!.off('keydown', onKey);
+      box.destroy();
+      dim.destroy();
+    });
     const w = 600;
     const cx = GAME_WIDTH / 2, cy = GAME_HEIGHT / 2 - 10;
     const dim = this.add.rectangle(-GAME_WIDTH, -GAME_HEIGHT, GAME_WIDTH * 3, GAME_HEIGHT * 3, 0x000000, 0.55).setOrigin(0).setInteractive().setDepth(19999);
@@ -193,7 +224,7 @@ export class UIScene extends Phaser.Scene {
       done = true;
       this.input.keyboard!.off('keydown', onKey);
       this.tweens.add({ targets: box, scale: 0.8, alpha: 0, duration: 140, onComplete: () => { box.destroy(); dim.destroy(); } });
-      this.time.delayedCall(150, () => (this.busy = false));
+      this.closeModal(seq);
       resolveFn(i);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -239,8 +270,8 @@ export class UIScene extends Phaser.Scene {
    * a choice menu and the promise resolves with the chosen index (else -1).
    */
   dialog(lines: DialogLine[], choices?: string[]): Promise<number> {
-    this.busy = true;
-    this.setPrompt(null);
+    let tearDown = () => {};
+    const seq = this.openModal(() => tearDown());
     const width = GAME_WIDTH, height = GAME_HEIGHT;
     const boxY = height - 170;
     const objs: Phaser.GameObjects.GameObject[] = [panel(this, 20, boxY, width - 40, 160)];
@@ -259,11 +290,16 @@ export class UIScene extends Phaser.Scene {
       const hit = this.add.zone(20, boxY, width - 40, 160).setOrigin(0).setInteractive();
       objs.push(hit);
 
-      const close = (result: number) => {
+      let closed = false;
+      tearDown = () => {
+        closed = true;
         this.input.keyboard!.off('keydown', onKey);
         objs.concat(choiceTexts).forEach((o) => o.destroy());
-        // Let the key-up happen before the boat can react to E again.
-        this.time.delayedCall(150, () => (this.busy = false));
+      };
+      const close = (result: number) => {
+        if (closed) return; // a double tap, or this dialog was already replaced
+        tearDown();
+        this.closeModal(seq);
         resolve(result);
       };
 
@@ -287,8 +323,22 @@ export class UIScene extends Phaser.Scene {
               .text(80, 0, '', { ...TEXT.body, fontSize: textPx(11), lineSpacing: 6, wordWrap: { width: width - 150 } })
               .setInteractive({ useHandCursor: true })
               .on('pointerover', () => { choiceIdx = j; renderChoices(); })
-              .on('pointerdown', () => close(j)),
+              .on('pointerdown', (p: Phaser.Input.Pointer) => {
+                // Mouse: a click picks it. Touch: the first tap only highlights an answer (so
+                // you can read it lit up first), tapping the highlighted one again picks it.
+                if (!p.wasTouch || armed === j) return close(j);
+                armed = j;
+                choiceIdx = j;
+                renderChoices();
+                tapHint.setVisible(true);
+              }),
           );
+          let armed = -1;
+          const tapHint = this.add
+            .text(width - 44, speaker.y, 'Tap again to choose', { ...TEXT.small, color: '#bfe3ee' })
+            .setOrigin(1, 0)
+            .setVisible(false);
+          objs.push(tapHint);
           renderChoices();
           // Stack choices by their real (wrapped) height, starting below the question text.
           let y = body.y + body.height + 12;
@@ -303,7 +353,7 @@ export class UIScene extends Phaser.Scene {
             objs[0].destroy();
             objs[0] = panel(this, 20, boxY - overflow, width - 40, 160 + overflow);
             (objs[0] as Phaser.GameObjects.Graphics).setDepth(-1);
-            for (const o of [speaker, body, cursor, ...choiceTexts, hit]) o.setY(o.y - overflow);
+            for (const o of [speaker, body, cursor, tapHint, ...choiceTexts, hit]) o.setY(o.y - overflow);
             hit.setSize(width - 40, 160 + overflow);
           }
         }

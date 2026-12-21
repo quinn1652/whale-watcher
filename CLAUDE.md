@@ -91,6 +91,9 @@ their real pixel density (`.shots/mobile/`), fails on text cut off at the screen
 and call `fitToDesign(this)` from `src/ui/fit.ts`. Pointer input must use `pointer.worldX/worldY`,
 not `x/y`. For UI text that can wrap (dialog lines, choices), stack items by their measured
 `height`, never by a fixed line spacing; the `dialog` check covers this.
+Only one dialog or pop-up is on screen at a time: `UIScene.dialog`/`popup` go through
+`openModal`/`closeModal`, which tear down whatever is open and number each one so a closing
+dialog's delayed "not busy" can't land under the next one. Don't set `ui.busy` by hand.
 
 **Pixel art style:** crisp, outlined, shaded in **clean color bands**, with no per-pixel noise, no smooth
 gradients and no anti-aliasing. `GRAIN = false` in `pixelKit.ts` turns off dithering and speckle

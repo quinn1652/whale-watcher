@@ -43,7 +43,7 @@ Source: GitHub Actions**.
 | Walk | Arrow keys / WASD | Joystick (thumb down anywhere bottom-left) |
 | Interact (talk, use binoculars, camera) | **E** or **Space** | Round button, bottom-right (it shows what it'll do) |
 | Mop / scrub | **Hold E** | Hold the button |
-| Dialogue choices | ↑/↓ then E (or click) | Tap a choice |
+| Dialogue choices | ↑/↓ then E (or click) | Tap a choice to highlight it, tap it again to choose |
 | Full chart | **M** (or click the minimap) | Tap the minimap |
 | Lower binoculars | E or Esc | The button |
 | Spot a blow | Click it | Tap it |

@@ -786,6 +786,7 @@ export class BoatScene extends Phaser.Scene {
     this.answerOrder = kinds;
     const pick = await this.ui.dialog([{ speaker: q.asker, text: `"${q.question}"` }], kinds.map((k) => q[k].text));
     const kind = kinds[pick];
+    if (!kind) return;
     if (kind === 'correct') {
       GameState.score += 1;
       GameState.addHappiness(6);
@@ -856,7 +857,7 @@ export class BoatScene extends Phaser.Scene {
     const pick = await this.ui.dialog([{ speaker, text: pun }], ['*polite chuckle*', '*groan loudly*', 'Pun back!']);
     if (pick === 0) { GameState.addMorale(5); }
     else if (pick === 1) { GameState.addMorale(-2); GameState.addHappiness(2); }
-    else {
+    else if (pick === 2) {
       GameState.addMorale(10);
       GameState.score += 15;
       await this.ui.dialog([{ speaker: 'SAM', text: Phaser.Utils.Array.GetRandom(SAM_COMEBACKS) }, { speaker: 'CAPTAIN', text: 'Ha! Touché.' }]);
