@@ -6,7 +6,8 @@ import { SOLID_TILES, GUEST_COUNT } from '../art/pixelArt';
 import { BOAT_LAYOUT, SPOTS, findPath, findTiles, layoutAt, layoutToTileData } from '../data/boatLayout';
 import { routePosition } from '../data/geo';
 import { QUESTIONS, type AnswerKind, type PassengerQuestion } from '../data/questions';
-import { PUNS, SAM_COMEBACKS } from '../data/puns';
+import { CAPTAIN_REPLIES, PUN_CHUCKLES, PUN_GROANS, PUNS, SAM_COMEBACKS } from '../data/puns';
+import { deck } from '../data/deck';
 import { SPECIES_LABEL, getWhale, pickEncounterWhale, type Species, type WhaleProfile } from '../data/whales';
 import { travelCompanions } from '../data/catalog';
 import { GameState } from '../state/GameState';
@@ -27,6 +28,12 @@ import type { UIScene } from './UIScene';
 /** World pixels scale with the art resolution; K converts 16px-era numbers. */
 const K = ART_SCALE;
 
+// Flavor text is dealt from shuffled decks so a trip doesn't repeat itself.
+const nextPun = deck(PUNS);
+const nextComeback = deck(SAM_COMEBACKS);
+const nextReply = deck(CAPTAIN_REPLIES);
+const nextQuestion = deck(QUESTIONS);
+
 const MS_PER_GAME_MINUTE = 500; // 240-min trip ≈ 2 real minutes. Tune for fun!
 /** Roll for a whale sighting this often (game minutes) while none are around. */
 const SIGHTING_EVERY_MIN = 1;
@@ -35,6 +42,8 @@ const SIGHTING_BOOST = 1.6;
 /** After this many quiet game minutes (no whales out, no encounter), the next roll always finds some,
  *  except in the harbor. Together with short encounters this gives 10+ sightings a trip. */
 const MAX_QUIET_MIN = 2;
+/** Punning back earns a sass star at most once per this many trip minutes. */
+const PUN_STAR_COOLDOWN_MIN = 45;
 /** How long an encounter lasts, and how long unspotted whales stick around (game minutes).
  *  During an encounter the clock runs at half speed, so 14 game minutes is ~14 real seconds. */
 const ENCOUNTER_MIN = 14;
@@ -774,7 +783,11 @@ export class BoatScene extends Phaser.Scene {
     const idle = this.guests.filter((g) => !g.question && !g.wants && g.mode === 'home');
     if (!idle.length) return;
     const g = Phaser.Utils.Array.GetRandom(idle);
-    g.question = Phaser.Utils.Array.GetRandom(QUESTIONS);
+    // Not a question another guest is already waiting to ask (the deck rarely deals one twice).
+    const waiting = new Set(this.guests.map((o) => o.question));
+    let q = nextQuestion();
+    for (let i = 0; i < 3 && waiting.has(q); i++) q = nextQuestion();
+    g.question = q;
     g.bubble = this.add.image(g.sprite.x, g.sprite.y - 26 * K, 'bubble-q').setDepth(9999);
     this.tweens.add({ targets: g.bubble, y: g.bubble.y - 2, yoyo: true, repeat: -1, duration: 400 });
   }
@@ -852,15 +865,25 @@ export class BoatScene extends Phaser.Scene {
   }
 
   private async captainPun(onPA: boolean) {
-    const pun = Phaser.Utils.Array.GetRandom(PUNS);
+    const pun = nextPun();
     const speaker = onPA ? '📢 CAPTAIN (on the PA)' : 'CAPTAIN';
-    const pick = await this.ui.dialog([{ speaker, text: pun }], ['*polite chuckle*', '*groan loudly*', 'Pun back!']);
+    const R = Phaser.Utils.Array.GetRandom;
+    const pick = await this.ui.dialog([{ speaker, text: pun }], [R(PUN_CHUCKLES), R(PUN_GROANS), 'Pun back!']);
     if (pick === 0) { GameState.addMorale(5); }
     else if (pick === 1) { GameState.addMorale(-2); GameState.addHappiness(2); }
     else if (pick === 2) {
       GameState.addMorale(10);
       GameState.score += 15;
-      await this.ui.dialog([{ speaker: 'SAM', text: Phaser.Utils.Array.GetRandom(SAM_COMEBACKS) }, { speaker: 'CAPTAIN', text: 'Ha! Touché.' }]);
+      const star = GameState.minutes - GameState.punStarAt >= PUN_STAR_COOLDOWN_MIN;
+      if (star) {
+        GameState.stars += 1;
+        GameState.punStarAt = GameState.minutes;
+        GameState.log.push('Out-punned the captain ⭐');
+      }
+      await this.ui.dialog([
+        { speaker: 'SAM', text: nextComeback() },
+        { speaker: 'CAPTAIN', text: star ? `${nextReply()}\n\n⭐ sass star!` : nextReply(), starBurst: star },
+      ]);
     }
   }
 

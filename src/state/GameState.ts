@@ -26,8 +26,10 @@ class GameStateImpl {
   /** 0..100 */
   captainMorale = 70;
   score = 0;
-  /** Sass stars: one per sassy (but correct) answer to a guest. */
+  /** Sass stars: one per sassy answer to a guest, and for punning back at the captain. */
   stars = 0;
+  /** Trip minute of the last pun-back star (punning back only earns one every so often). */
+  punStarAt = -Infinity;
   log: string[] = [];
 
   reset() {
@@ -39,6 +41,7 @@ class GameStateImpl {
     this.captainMorale = 70;
     this.score = 0;
     this.stars = 0;
+    this.punStarAt = -Infinity;
     this.log = [];
   }
 

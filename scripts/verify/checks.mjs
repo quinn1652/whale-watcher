@@ -217,13 +217,35 @@ export async function dialog(browser, base) {
   await p2.keyboard.press('e'); // impatient: talk to the captain again
   await sleep(300);
   const again = await state();
-  // (E just moves the comeback on to the captain's "Ha! Touché." instead of starting a new pun.)
-  check(comeback.busy && comeback.open === 1 && comeback.texts.includes('SAM') && again.open === 1 && again.texts.includes('Ha! Touché.'),
-    `a "Pun back!" comeback keeps the UI busy; E moves it on instead of stacking a new dialog (${JSON.stringify({ busy: comeback.busy, open: [comeback.open, again.open], line: again.texts.includes('Ha! Touché.') })})`);
+  // (E just moves the comeback on to the captain's reply instead of starting a new pun, which
+  // would bring back the "Pun back!" choice.)
+  const reply = again.texts.includes('CAPTAIN') && !again.texts.includes('Pun back!');
+  check(comeback.busy && comeback.open === 1 && comeback.texts.includes('SAM') && again.open === 1 && reply,
+    `a "Pun back!" comeback keeps the UI busy; E moves it on instead of stacking a new dialog (${JSON.stringify({ busy: comeback.busy, open: [comeback.open, again.open], reply })})`);
   // Finish the comeback; then the UI frees up.
   await p2.keyboard.press('Enter'); await sleep(400);
   const done = await state();
   check(done.open === 0 && !done.busy, `after the last line the UI is free again (${JSON.stringify({ open: done.open, busy: done.busy })})`);
+
+  // Punning back earns a sass star, but only once per cooldown.
+  const gs = () => p2.evaluate(async () => { const { GameState } = await import('/src/state/GameState.ts'); return { stars: GameState.stars, minutes: GameState.minutes }; });
+  const punBack = async () => {
+    await p2.keyboard.press('e'); await sleep(500);
+    await p2.keyboard.press('ArrowDown'); await p2.keyboard.press('ArrowDown');
+    await p2.keyboard.press('Enter'); await sleep(450); // Sam's comeback
+    await p2.keyboard.press('Enter'); await sleep(300); // the captain's reply
+    const reply = await state();
+    await p2.keyboard.press('Enter'); await sleep(400);
+    return reply.texts.some((t) => t.includes('sass star'));
+  };
+  const first = await gs();
+  const soon = await punBack();
+  const afterSoon = await gs();
+  await p2.evaluate(async () => { const { GameState } = await import('/src/state/GameState.ts'); GameState.minutes += 45; });
+  const later = await punBack();
+  const afterLater = await gs();
+  check(first.stars === 1 && !soon && afterSoon.stars === 1 && later && afterLater.stars === 2,
+    `punning back earns a sass star, then not again until the cooldown is over (${JSON.stringify({ stars: [first.stars, afterSoon.stars, afterLater.stars], shown: [soon, later] })})`);
 
   // A dialog opened while another is up replaces it: its text is cleared, never two boxes.
   await boat(`ui.dialog([{ speaker: 'OLD SPEAKER', text: 'old conversation text' }], ['old choice A', 'old choice B']); ui.dialog([{ speaker: 'NEW SPEAKER', text: 'new text' }]); return null;`);
