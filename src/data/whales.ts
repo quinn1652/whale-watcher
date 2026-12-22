@@ -134,6 +134,11 @@ export interface FinFeatures {
   real?: { side?: boolean; eye?: boolean };
 }
 
+/** Height (FinFeatures.height) from which a fin reads as an adult male's tall one. */
+export const TALL_FIN = 0.75;
+/** Males this old have finished "sprouting": their fins are drawn tall at least. */
+const GROWN_MALE_AGE = 22;
+
 export interface WhaleProfile {
   /** ID as shown in game, the way it's said on the water (T65A, J35, BCY0324). */
   id: string;
@@ -317,6 +322,10 @@ function buildFeatures(c: CatalogWhale, attempt: number): FinFeatures {
   if (eye) Object.assign(f, { eye, real: { ...f.real, eye: true } });
   // No measured saddle: borrow a real one from the same ecotype, a little stretched and shifted.
   if (isOrcaSpecies(c.species) && !f.saddleShape) Object.assign(f, templateSaddle(c, f, attempt));
+  // A grown male's fin is tall, whatever a fin card measured (a photo angle can foreshorten
+  // it): the counting step relies on spotting the adult males.
+  const age = c.born ? GAME_YEAR - c.born : 20;
+  if (isOrcaSpecies(c.species) && c.sex === 'M' && age >= GROWN_MALE_AGE) f.height = Math.max(f.height, TALL_FIN + 0.05);
   return f;
 }
 
@@ -504,4 +513,36 @@ export function viewFor(w: WhaleProfile, wanted?: string): IdView {
   if (wanted === 'fluke' && w.features.fluke) return 'fluke';
   if (wanted === 'eye' && w.features.eye) return 'eye';
   return 'side';
+}
+
+// ---------------------------------------------------------------------------
+// Group make-up (the photo-ID counting step)
+// ---------------------------------------------------------------------------
+
+/** What you can tell about an orca from a photo at a glance. */
+export type WhaleClass = 'adultMale' | 'femJuv' | 'calf';
+
+export const CLASS_LABEL: Record<WhaleClass, string> = {
+  adultMale: 'Adult male',
+  femJuv: 'Female / juvenile',
+  calf: 'Calf',
+};
+
+/**
+ * By what the photo shows: a calf is small (2 years old or younger; the camera draws them at
+ * half size, newborns with peach-tinted patches), an adult male has the tall fin, and
+ * everyone else (females, juveniles, young males still "sprouting") looks alike.
+ */
+export function whaleClass(w: WhaleProfile): WhaleClass {
+  const age = w.birthYear ? GAME_YEAR - w.birthYear : 20;
+  if (age <= 2) return 'calf';
+  if (w.sex !== 'F' && w.features.height >= TALL_FIN) return 'adultMale';
+  return 'femJuv';
+}
+
+/** How many of each class a family has (living members). */
+export function familyRoster(group: string): Record<WhaleClass, number> {
+  const out: Record<WhaleClass, number> = { adultMale: 0, femJuv: 0, calf: 0 };
+  for (const c of groupMembers(group)) out[whaleClass(getWhale(c.id))]++;
+  return out;
 }

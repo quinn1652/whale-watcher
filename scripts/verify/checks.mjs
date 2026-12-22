@@ -314,13 +314,13 @@ export async function catalog(browser, base) {
   await page.close();
 
   page = await openPage(browser, base, '?scene=Identify&whaleId=T137A&quality=0.9');
-  await sleep(1200);
+  const idScene = (fn) => page.evaluate(`(() => { const s = window.__game.scene.getScene('Identify'); ${fn} })()`);
+  for (let i = 0; i < 40 && (await idScene('return s?.stage;')) !== 'ecotype'; i++) await sleep(150);
+  await idScene(`s.answerEcotype('biggs'); s.countStep(); s.guessFamily(s.whale.catalog.group); s.roulette();`);
+  for (let i = 0; i < 40 && (await idScene('return s.stage;')) !== 'whale'; i++) await sleep(150);
   // Pick the card that is Jack and check the reveal mentions his mother.
-  const ok = await page.evaluate(() => {
-    const s = window.__game.scene.getScene('Identify');
-    s.reveal(window.__catalog.getWhale('T137A'), window.__catalog.getWhale('T137A'), 0.9);
-    return s.children.list.some((o) => o.type === 'Text' && /Mom: T137 "Loon"/.test(o.text) && /Jack/.test(o.text));
-  });
+  const ok = await idScene(`const jack = window.__catalog.getWhale('T137A'); s.reveal(jack, jack, 'side');
+    return s.children.list.some((o) => o.type === 'Text' && /Mom: T137 "Loon"/.test(o.text) && /Jack/.test(o.text));`);
   check(ok, 'ID reveal for Jack shows his fact and his mom');
   await sleep(300);
   await shot(page, 'id-jack-reveal');
@@ -451,7 +451,7 @@ export async function photo(browser, base) {
     const before = window.__state.score;
     s.snap();
     return JSON.stringify({ shots, gained: window.__state.score - before, eagleMs, gullMs });`)));
-  check(e.shots === 5, `the camera has 5 shots (${e.shots})`);
+  check(e.shots === 10, `the camera has 10 shots (${e.shots})`);
   // Gull speeds are random (55–95 px/s), so the eagle crosses in at most ~1/3 of the slowest gull's time.
   check(e.eagleMs <= (960 + 60) / (55 * 3) * 1000 + 1, `the eagle flies 3x as fast as the gulls (${Math.round(e.eagleMs)} ms vs a gull's ${Math.round(e.gullMs)} ms across)`);
   check(e.gained === 50, `a bald eagle photo is worth extra points (+${e.gained})`);
@@ -547,56 +547,69 @@ export async function guests(browser, base) {
   await page.close();
 }
 
-/** ID guide in two steps: family (orcas only), then the individual among its relatives. */
+/**
+ * ID guide from a dev URL (one painted photo): the right answers all the way through, and Jack
+ * with two wrong families. The full flow from a real roll is the `idflow` check.
+ */
 export async function identify(browser, base) {
   const scene = (fn) => `(() => { const s = window.__game.scene.getScene('Identify'); ${fn} })()`;
   const texts = () => scene(`return s.children.list.filter((c) => c.type === 'Text').map((c) => c.text).join(' | ');`);
+  const score = (page) => page.evaluate(`(async () => (await import('/src/state/GameState.ts')).GameState.score)()`);
+  const until = async (page, stage) => {
+    for (let i = 0; i < 40 && (await page.evaluate(scene('return s?.stage;'))) !== stage; i++) await sleep(150);
+  };
 
-  // Right family, right whale.
   let page = await openPage(browser, base, '?scene=Identify&whaleId=J26&quality=0.9');
-  await sleep(1200);
-  await shot(page, 'identify-family');
-  let st = await page.evaluate(scene(`return { fam: s.familyCards.map((c) => c.key), whales: s.whaleCards.length, group: s.whale.catalog.group };`));
-  check(st.fam.length === 3 && st.fam.includes(st.group) && st.whales === 0, `orcas start with the family step (${st.fam.join(', ')}; right: ${st.group})`);
-  let card = await page.evaluate(scene(`return s.familyCards.find((c) => c.key === s.whale.catalog.group);`));
-  await page.mouse.click(card.x, card.y);
+  await until(page, 'ecotype');
+  await shot(page, 'identify');
+  let s0 = await score(page);
+  await page.evaluate(scene(`s.answerEcotype('srkw');`));
+  check((await score(page)) - s0 === 25, `the right ecotype call: +${(await score(page)) - s0}`);
+  const group = await page.evaluate(scene('return s.whale.catalog.group;'));
+  const roster = await page.evaluate(`(async () => (await import('/src/data/whales.ts')).familyRoster('${group}'))()`);
+  await page.evaluate(scene(`Object.assign(s.counts, ${JSON.stringify(roster)}); s.familyStep();`));
+  await sleep(200);
+  const btn = await page.evaluate(scene(`return s.familyButtons.find((b) => b.key === s.whale.catalog.group);`));
+  check(!!btn, `the ${group} are on the list`);
+  await page.mouse.click(btn.x, btn.y);
   await sleep(300);
-  check((await page.evaluate(texts())).includes('YES!'), 'picking the right family says so');
-  await shot(page, 'identify-family-answer');
-  await page.mouse.click(960 - 150, 505);
-  await sleep(500);
-  st = await page.evaluate(scene(`
-    const g = window.__game.scene.getScene('Identify').whale.catalog.group;
-    return { ids: s.whaleCards.map((c) => c.id), fam: s.familyCards.length,
-      relatives: s.whaleCards.filter((c) => c.id !== s.whale.id).length, group: g };`));
-  check(st.ids.length === 3 && st.ids.includes('J26'), `step 2 shows the whale among 3 cards (${st.ids.join(', ')})`);
+  await shot(page, 'identify-family-page');
+  s0 = await score(page);
+  await page.evaluate(scene(`s.guessFamily(s.whale.catalog.group);`));
+  check((await score(page)) - s0 === 100, `the right family on the first guess: +${(await score(page)) - s0}`);
+  check((await page.evaluate(texts())).includes('YES!'), 'and says so');
+  await page.evaluate(scene('s.roulette();'));
+  await until(page, 'whale');
+  const ids = await page.evaluate(scene('return s.whaleCards.map((c) => c.id);'));
+  check(ids.includes('J26') && ids.length >= 3, `step 4 shows J26 among the family (${ids.join(', ')})`);
   await shot(page, 'identify-whale');
-  card = await page.evaluate(scene(`return s.whaleCards.find((c) => c.id === s.whale.id);`));
+  const card = await page.evaluate(scene(`return s.whaleCards.find((c) => c.id === 'J26');`));
   await page.mouse.click(card.x, card.y);
   await sleep(300);
   check((await page.evaluate(texts())).includes("YES! That's J26"), 'picking the right whale reveals it');
   await shot(page, 'identify-reveal');
   await page.close();
 
-  // Wrong family: told the right one, and step 2 is still that family.
+  // Jack: the wrong ecotype, then two wrong families: corrected each time, still his family at the end.
   page = await openPage(browser, base, '?scene=Identify&whaleId=T137A&quality=0.8');
-  await sleep(1200);
-  card = await page.evaluate(scene(`return s.familyCards.find((c) => c.key !== s.whale.catalog.group);`));
-  await page.mouse.click(card.x, card.y);
-  await sleep(300);
-  check((await page.evaluate(texts())).includes('NOT QUITE: this whale is one of the T137s'), 'a wrong family gets corrected');
-  await page.mouse.click(960 - 150, 505);
-  await sleep(500);
-  st = await page.evaluate(scene(`return s.whaleCards.map((c) => c.id);`));
-  check(st.includes('T137A') && st.filter((id) => /^T137/.test(id)).length >= 2, `step 2 is Jack among his family (${st.join(', ')})`);
+  await until(page, 'ecotype');
+  await page.evaluate(scene(`s.answerEcotype('srkw');`));
+  check((await page.evaluate(texts())).includes("Not quite: these are Bigg's"), 'a wrong ecotype call gets corrected');
+  const others = await page.evaluate(scene(`s.countStep(); s.familyStep(); return s.pool.filter((k) => k !== s.whale.catalog.group);`));
+  await page.evaluate(scene(`s.guessFamily('${others[0]}'); s.guessFamily('${others[1]}');`));
+  check((await page.evaluate(texts())).includes('this is the T137s'), 'two wrong families: the right one is shown');
+  await page.evaluate(scene('s.roulette();'));
+  await until(page, 'whale');
+  const jack = await page.evaluate(scene('return s.whaleCards.map((c) => c.id);'));
+  check(jack.includes('T137A') && jack.filter((id) => /^T137/.test(id)).length >= 2, `step 4 is Jack among his family (${jack.join(', ')})`);
   await shot(page, 'identify-jack-family');
   await page.close();
 
   // Humpbacks don't live in matrilines: straight to the individual.
   page = await openPage(browser, base, '?scene=Identify&whaleId=BCY0324&quality=0.9');
-  await sleep(1200);
-  st = await page.evaluate(scene(`return { fam: s.familyCards.length, whales: s.whaleCards.length };`));
-  check(st.fam === 0 && st.whales === 3, `humpbacks skip the family step (${JSON.stringify(st)})`);
+  await until(page, 'whale');
+  const st = await page.evaluate(scene(`return { stage: s.stage, whales: s.whaleCards.length, pool: s.pool.length };`));
+  check(st.stage === 'whale' && st.pool === 0 && st.whales >= 3, `humpbacks skip the family steps (${JSON.stringify(st)})`);
   await page.close();
 }
 
@@ -762,25 +775,25 @@ export async function idmarks(browser, base) {
 
   // ID guide pages for an eye-patch photo and a fluke photo.
   const id = (fn) => `(() => { const s = window.__game.scene.getScene('Identify'); ${fn} })()`;
+  const until = async (stage) => {
+    for (let i = 0; i < 40 && (await page.evaluate(id('return s?.stage;'))) !== stage; i++) await sleep(150);
+  };
+  const cardKeys = (kind) => `s.children.list.filter((o) => o.type === 'Image').map((o) => o.texture.key).filter((k) => k.startsWith('${kind}')).length`;
   page = await openPage(browser, base, '?scene=Identify&whaleId=J27&quality=0.9&view=eye');
-  await sleep(1200);
-  await shot(page, 'idmarks-eye-family');
-  let card = await page.evaluate(id(`return s.familyCards.find((c) => c.key === s.whale.catalog.group);`));
-  await page.mouse.click(card.x, card.y);
-  await sleep(300);
-  await page.mouse.click(960 - 150, 505);
-  await sleep(500);
-  let st = await page.evaluate(id(`return { view: s.view, ids: s.whaleCards.map((c) => c.id), keys: s.children.list.filter((o) => o.type === 'Image').map((o) => o.texture.key).filter((k) => k.startsWith('idview-eye')).length };`));
-  check(st.view === 'eye' && st.ids.length === 3 && st.keys >= 3, `eye-patch photo → eye-patch cards (${JSON.stringify(st)})`);
+  await until('ecotype');
+  await page.evaluate(id(`s.answerEcotype('srkw'); s.countStep(); s.familyStep(); s.guessFamily(s.whale.catalog.group); s.roulette();`));
+  await until('whale');
+  let st = await page.evaluate(id(`return { view: s.pick.whale.view, ids: s.whaleCards.map((c) => c.id), keys: ${cardKeys('idview-eye')} };`));
+  check(st.view === 'eye' && st.ids.length >= 3 && st.keys >= 3, `eye-patch photo → eye-patch cards (${JSON.stringify(st)})`);
   await shot(page, 'idmarks-eye-cards');
   await page.close();
 
   page = await openPage(browser, base, '?scene=Identify&whaleId=BCY0324&quality=0.9&view=fluke');
-  await sleep(1200);
-  st = await page.evaluate(id(`return { view: s.view, fam: s.familyCards.length, ids: s.whaleCards.map((c) => c.id) };`));
-  check(st.view === 'fluke' && st.fam === 0 && st.ids.length === 3, `fluke photo → fluke cards, no family step (${JSON.stringify(st)})`);
+  await until('whale');
+  st = await page.evaluate(id(`return { view: s.pick.whale.view, fam: s.pool.length, ids: s.whaleCards.map((c) => c.id) };`));
+  check(st.view === 'fluke' && st.fam === 0 && st.ids.length >= 3, `fluke photo → fluke cards, no family step (${JSON.stringify(st)})`);
   await shot(page, 'idmarks-fluke-cards');
-  card = await page.evaluate(id(`return s.whaleCards.find((c) => c.id === s.whale.id);`));
+  let card = await page.evaluate(id(`return s.whaleCards.find((c) => c.id === s.whale.id);`));
   await page.mouse.click(card.x, card.y);
   await sleep(300);
   const txt = await page.evaluate(id(`return s.children.list.filter((c) => c.type === 'Text').map((c) => c.text).join(' | ');`));
@@ -1369,7 +1382,12 @@ export async function mobile(browser, base) {
     await visit('?scene=Boat', 'chart', ['Chart'], `${quiet} b.openChart();`);
     await visit('?scene=Photo&whaleId=J27', 'photo', ['Photo']);
     await visit('?scene=Identify&whaleId=J27&quality=0.8', 'identify', ['Identify']);
-    await visit('?scene=Identify&whaleId=BCY0324&quality=0.9&view=fluke', 'identify-fluke', ['Identify']);
+    await visit('?scene=Identify&whaleId=BCY0324&quality=0.9&view=fluke', 'identify-fluke', ['Identify'], null, 4500);
+    // The orca steps: counting, a family's page in the guide, the reveal.
+    const idS = `const s = window.__game.scene.getScene('Identify');`;
+    await visit('?scene=Identify&whaleId=J27&quality=0.8', 'identify-count', ['Identify'], `${idS} s.answerEcotype('srkw'); s.countStep();`);
+    await visit('?scene=Identify&whaleId=J27&quality=0.8', 'identify-family-page', ['Identify'], `${idS} s.answerEcotype('srkw'); s.familyPage(s.whale.catalog.group);`);
+    await visit('?scene=Identify&whaleId=J27&quality=0.8', 'identify-reveal', ['Identify'], `${idS} s.answerEcotype('srkw'); s.guessFamily(s.whale.catalog.group); s.pick = { index: 0, whale: s.photos[0].whales[0] }; const w = window.__catalog.getWhale('J27'); s.reveal(w, w, 'side');`);
     await visit('?scene=Summary', 'summary', ['Summary']);
     // The Christmas gift: the question (with its answer box) and the opened gift.
     const gift = { gift: await testGift() };
@@ -1624,5 +1642,191 @@ export async function colin(browser, base) {
     const noseX = w.img.x + (n.col - w.up.originX * w.up.w) * 2 * (w.img.flipX ? -1 : 1), noseY = w.img.y + n.row * 2;
     return { dx: Math.round(Math.abs(c.x - noseX)), dy: Math.round(Math.abs(c.y - noseY)) };`);
   check(up && pose.dx <= 2 && pose.dy <= 2, `he stands on the tip of the spy-hopping whale's nose (${JSON.stringify({ up, ...pose })})`);
+  await page.close();
+}
+
+/** In-page: a saved photo texture (a DynamicTexture) as a PNG data URL. */
+const SHOT_PNG = `(key) => new Promise((res) => window.__game.textures.get(key).snapshot((img) => res(img.src)))`;
+async function saveShot(page, key, name) {
+  const { writeFile } = await import('node:fs/promises');
+  const url = await page.evaluate(`(${SHOT_PNG})('${key}')`);
+  await writeFile(`${OUT}/${name}.png`, Buffer.from(url.split(',')[1], 'base64'));
+}
+
+/**
+ * Photo-ID flow: the camera keeps every photo as taken (sharp, without the viewfinder), good
+ * wildlife shots earn a shot back, and Identify walks through ecotype → counting → family →
+ * roulette → which whale. Screenshots in .shots/idflow-*.png.
+ */
+export async function idflow(browser, base) {
+  const photo = (page, fn) => page.evaluate(`(() => { const s = window.__game.scene.getScene('Photo'); ${fn} })()`);
+  const big = { width: 1920, height: 1080 };
+
+  // ---- Classes and ecotype cues across the catalog ----------------------------------------
+  let page = await openPage(browser, base, '?scene=Boat');
+  await sleep(800);
+  const cat = await page.evaluate(`(async () => {
+    const W = await import('/src/data/whales.ts');
+    const out = { oldMales: [], youngTall: [], tip: { srkw: [], biggs: [] }, calves: 0 };
+    for (const sp of ['srkw', 'biggs']) {
+      for (const w of W.identifiable(sp)) {
+        const age = w.birthYear ? 2026 - w.birthYear : 20;
+        const cls = W.whaleClass(w);
+        if (w.sex === 'M' && age >= 25 && cls !== 'adultMale') out.oldMales.push(w.id + ' ' + w.features.height.toFixed(2));
+        if (cls === 'adultMale' && age < 12) out.youngTall.push(w.id);
+        if (cls === 'calf') out.calves++;
+        out.tip[sp].push(w.features.roundTip);
+      }
+    }
+    const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+    return { ...out, tip: { srkw: avg(out.tip.srkw), biggs: avg(out.tip.biggs) } };
+  })()`);
+  check(cat.youngTall.length === 0, `no young whale counts as an adult male (${cat.youngTall.join(', ') || 'none'})`);
+  check(cat.oldMales.length === 0, `grown males (25+) have the tall fin (${cat.oldMales.length} don't: ${cat.oldMales.join(', ')})`);
+  check(cat.tip.biggs < cat.tip.srkw - 0.2, `Bigg's fin tips are more pointed (avg roundTip ${cat.tip.biggs.toFixed(2)} vs Residents ${cat.tip.srkw.toFixed(2)})`);
+  check(cat.calves > 0, `there are calves to count (${cat.calves})`);
+  await page.close();
+
+  // ---- The camera: sharp whales, real photos ----------------------------------------------
+  page = await openPage(browser, base, '?scene=Photo&whaleId=T65A', big);
+  for (let i = 0; i < 40; i++) {
+    await sleep(150);
+    if ((await photo(page, 'return s.whales[0]?.e ?? 0;')) > 0.9) break;
+  }
+  const aim = await photo(page, `const w = s.whales[0]; s.viewfinder.setPosition(w.x, w.img.y - w.side.finH * s.px * 0.4); return { D: s.D, scale: w.img.scaleX };`);
+  check(aim.D === 2, `whales are painted at screen sharpness on a big screen (D = ${aim.D})`);
+  await sleep(50);
+  await photo(page, 's.snap();');
+  await sleep(300);
+  await shot(page, 'idflow-camera');
+  const p0 = await photo(page, `const p = s.photos[0]; const t = window.__game.textures.get(p.key); return { key: p.key, n: s.photos.length, whales: p.whales, w: t.width, h: t.height, left: s.shotsLeft };`);
+  check(p0.n === 1 && p0.left === 9, `a snap keeps the photo (${p0.n} photos, ${p0.left} shots left of 10)`);
+  check(p0.w >= 700, `photos are saved sharp (${p0.w}×${p0.h})`);
+  const subj = p0.whales.find((w) => w.id === 'T65A');
+  check(!!subj && subj.q > 0.4, `the photo knows T65A is in it (q ${subj?.q?.toFixed(2)})`);
+  await saveShot(page, p0.key, 'idflow-photo-0');
+  // A well-framed shot of a new kind of wildlife earns the shot back.
+  const refund = await photo(page, `s.flyBy('eagle', 'bald eagle'); const c = s.critters[s.critters.length - 1]; c.img.setPosition(600, 150);
+    s.viewfinder.setPosition(600, 150); const before = s.shotsLeft; s.snap(); return [before, s.shotsLeft, s.photos.length];`);
+  check(refund[1] === refund[0], `a good eagle shot earns the shot back (${refund[0]} → ${refund[1]} left, ${refund[2]} photos)`);
+  const again = await photo(page, `const c = s.critters.find((c) => c.kind === 'eagle'); s.viewfinder.setPosition(c.img.x, c.img.y); const before = s.shotsLeft; s.snap(); return [before, s.shotsLeft];`);
+  check(again[1] === again[0] - 1, `a second eagle shot doesn't (${again[0]} → ${again[1]})`);
+  await page.close();
+
+  await idflowSteps(browser, base);
+}
+
+/** Identify, the whole flow from a real roll: ecotype → count → family → roulette → whale. */
+export async function idflowSteps(browser, base) {
+  const id = (page, fn) => page.evaluate(`(() => { const s = window.__game.scene.getScene('Identify'); ${fn} })()`);
+  const photo = (page, fn) => page.evaluate(`(() => { const s = window.__game.scene.getScene('Photo'); ${fn} })()`);
+  const score = (page) => page.evaluate(`(async () => (await import('/src/state/GameState.ts')).GameState.score)()`);
+
+  /** A roll of a few photos of the group, then the ID guide. */
+  const roll = async (whaleId) => {
+    const page = await openPage(browser, base, `?scene=Photo&whaleId=${whaleId}`);
+    for (let k = 0; k < 4; k++) {
+      for (let i = 0; i < 60; i++) {
+        await sleep(150);
+        const up = await photo(page, `return s.whales.findIndex((w) => w.mode !== 'under' && w.e > 0.8);`);
+        if (up >= 0) {
+          await photo(page, `const w = s.whales[${up}]; s.viewfinder.setPosition(w.x, w.img.y - w.side.finH * s.px * 0.4); s.snap();`);
+          break;
+        }
+      }
+      await sleep(400);
+    }
+    await photo(page, 's.finish();');
+    for (let i = 0; i < 30 && !(await page.evaluate(`window.__game.scene.isActive('Identify')`)); i++) await sleep(200);
+    await sleep(400);
+    return page;
+  };
+
+  let page = await roll('T65A');
+  let st = await id(page, `const texts = s.children.list.filter((o) => o.type === 'Text').map((o) => o.text).join(' ');
+    return { stage: s.stage, photos: s.photos.length, pool: s.pool, leak: s.pool.filter((k) => texts.includes(k)), real: s.photos.every((p) => p.key.startsWith('shot-')) };`);
+  check(st.stage === 'ecotype', `Identify opens on the ecotype call (${st.stage})`);
+  check(st.photos >= 3 && st.real, `it shows the photos as taken (${st.photos}, real: ${st.real})`);
+  check(st.leak.length === 0, `no family names show before the ecotype call (${st.leak.join(', ') || 'none'})`);
+  check(st.pool.length >= 6, `families to count against: ${st.pool.length}`);
+  await shot(page, 'idflow-ecotype');
+
+  // A wrong call: corrected, no points, and the count goes on with Bigg's families.
+  const s0 = await score(page);
+  await id(page, `s.answerEcotype('srkw');`);
+  await sleep(200);
+  st = await id(page, `return { ok: s.ecotypeCorrect, stage: s.stage };`);
+  check(st.ok === false && (await score(page)) === s0, `a wrong ecotype call scores nothing (${st.ok})`);
+  await shot(page, 'idflow-ecotype-wrong');
+  await id(page, `s.countStep();`);
+  await sleep(200);
+
+  // Counting: the true make-up keeps the family; overcounting can knock it out.
+  st = await id(page, `return { group: s.whale.catalog.group, pool: s.pool };`);
+  const roster = await page.evaluate(`(async () => (await import('/src/data/whales.ts')).familyRoster('${st.group}'))()`);
+  await id(page, `Object.assign(s.counts, ${JSON.stringify(roster)}); s.countStep();`);
+  await sleep(200);
+  let fit = await id(page, `return s.fitting();`);
+  check(fit.includes(st.group), `the true count keeps the ${st.group} (${fit.length} fit: ${fit.join(', ')})`);
+  await shot(page, 'idflow-count');
+  await id(page, `s.counts.femJuv = 9; s.countStep();`);
+  fit = await id(page, `return s.fitting();`);
+  check(!fit.includes(st.group), `overcounting drops it (${fit.length} fit)`);
+  await id(page, `Object.assign(s.counts, ${JSON.stringify(roster)}); s.familyStep();`);
+  await sleep(200);
+  await shot(page, 'idflow-family');
+
+  // A wrong family, then the right one: second-guess points.
+  const others = (await id(page, `return s.fitting();`)).filter((k) => k !== st.group);
+  await id(page, `s.familyPage('${st.group}');`);
+  await sleep(300);
+  await shot(page, 'idflow-family-page');
+  const s1 = await score(page);
+  if (others.length) {
+    await id(page, `s.guessFamily('${others[0]}');`);
+    await sleep(150);
+    await shot(page, 'idflow-family-wrong');
+  }
+  await id(page, `s.guessFamily('${st.group}');`);
+  const s2 = await score(page);
+  check(!others.length || s2 - s1 === 40, `right on the second guess: +${s2 - s1}`);
+
+  // The roulette lands on one of the best shots of the family.
+  await id(page, `s.roulette();`);
+  await sleep(1200);
+  await shot(page, 'idflow-roulette');
+  for (let i = 0; i < 30 && (await id(page, 'return s.stage;')) !== 'whale'; i++) await sleep(200);
+  st = await id(page, `const p = s.pick; const fam = s.whale.catalog.group;
+    const ranked = s.photos.map((ph, i) => ({ i, q: Math.max(0, ...ph.whales.filter((w) => w.q > 0.05).map((w) => w.q)) })).sort((a, b) => b.q - a.q).slice(0, 3).map((x) => x.i);
+    return { stage: s.stage, idx: p.index, id: p.whale.id, top: ranked, cards: s.whaleCards.map((c) => c.id) };`);
+  check(st.stage === 'whale', `the roulette lands (${st.stage}) on photo ${st.idx + 1}, whale ${st.id}`);
+  check(st.cards.includes(st.id), `the whale is among the family's cards (${st.cards.length} cards)`);
+  await shot(page, 'idflow-whale');
+  const card = await id(page, `return s.whaleCards.find((c) => c.id === s.pick.whale.id);`);
+  if (card) await page.mouse.click(card.x, card.y);
+  await sleep(300);
+  check((await id(page, 'return s.stage;')) === 'done', 'picking the right card reveals it');
+  await shot(page, 'idflow-done');
+  await page.close();
+
+  // Two wrong families: the answer is shown, no family points.
+  page = await openPage(browser, base, '?scene=Identify&whaleId=J26&quality=0.8');
+  await sleep(500);
+  await id(page, `s.answerEcotype('srkw');`);
+  const st2 = await id(page, `s.countStep(); s.familyStep(); return { group: s.whale.catalog.group, others: s.fitting().filter((k) => k !== s.whale.catalog.group) };`);
+  const a = await score(page);
+  await id(page, `s.guessFamily('${st2.others[0]}'); s.guessFamily('${st2.others[1]}');`);
+  await sleep(200);
+  st = await id(page, `return { tries: s.familyTries, ok: s.familyCorrect };`);
+  check(st.tries === 2 && st.ok === false && (await score(page)) === a, `two wrong families: revealed, no points (${st.tries} tries)`);
+  await shot(page, 'idflow-family-revealed');
+  await page.close();
+
+  // Humpbacks skip straight to the fluke.
+  page = await openPage(browser, base, '?scene=Identify&whaleId=BCY0324&quality=0.9&view=fluke');
+  for (let i = 0; i < 40 && (await id(page, 'return s?.stage;')) !== 'whale'; i++) await sleep(200);
+  st = await id(page, `return { stage: s.stage, cards: s.whaleCards.length };`);
+  check(st.stage === 'whale' && st.cards >= 3, `a humpback goes straight to the fluke match (${st.cards} cards)`);
+  await shot(page, 'idflow-humpback');
   await page.close();
 }

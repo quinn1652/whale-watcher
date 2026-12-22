@@ -908,6 +908,31 @@ export function idViewTexture(scene: Phaser.Scene, id: string, view: IdView, spe
 }
 
 /**
+ * An ID-guide close-up of the dorsal fin (its tip and the nicks along the trailing edge) with
+ * the saddle patch just behind it: the fin fills the frame's height.
+ */
+export function finCloseupTexture(scene: Phaser.Scene, id: string, species: Species, f: FinFeatures, w: number, h: number, detail = 1) {
+  const key = `idfin-${id}-${w}x${h}-${detail}`;
+  if (!scene.textures.exists(key)) {
+    canvasTexture(scene, key, w, h, (ctx) => {
+      const water = Math.round(h * 0.95);
+      // Fin tip near the top of the frame, with the back showing as at a surfacing's peak.
+      const unit = whaleCanvasSize(species, f, 1).finH;
+      const scale = (water - h * 0.06) / (unit + SURFACED_BACK / CLOSEUP_PX);
+      const sub = document.createElement('canvas');
+      sub.width = w;
+      sub.height = h;
+      const sctx = sub.getContext('2d')!;
+      sctx.imageSmoothingEnabled = false;
+      paintWhale(sctx, species, f, Math.round(w * 0.36), water - Math.round((SURFACED_BACK * scale) / CLOSEUP_PX), scale, 1);
+      paintBackdrop(ctx, 0, 0, w, h, water, 5, detail);
+      ctx.drawImage(sub, 0, 0, w, water, 0, 0, w, water);
+    });
+  }
+  return key;
+}
+
+/**
  * An orca's tail raised out of the water (tail slaps, and launching prey), seen from the side
  * as it comes up: the tail stock with the flukes on top. Origin = the stock at the water line.
  */

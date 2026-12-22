@@ -12,6 +12,8 @@ export interface Photo {
   correct?: boolean;
   /** Orcas: whether the family (matriline) was matched first. */
   familyCorrect?: boolean;
+  /** Orcas: how many guesses the family took (at most 2). */
+  familyTries?: number;
 }
 
 class GameStateImpl {

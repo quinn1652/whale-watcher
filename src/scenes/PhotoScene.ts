@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
-import { fitToDesign } from '../ui/fit';
+import { designZoom, fitToDesign } from '../ui/fit';
 import { hint, touch } from '../ui/touch';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
-import { GAME_YEAR, getWhale, type IdView, type WhaleProfile } from '../data/whales';
+import { GAME_YEAR, getWhale, whaleClass, type IdView, type WhaleProfile } from '../data/whales';
+import { BIG_PHOTO_W, PHOTO_H, PHOTO_W, type HuntClue, type TakenPhoto } from '../data/photoId';
 import { travelCompanions } from '../data/catalog';
 import { getLocation } from '../data/geo';
 import { CLOSEUP_PX, SURFACED_BACK, bloodTexture, flukeTexture, orcaTailTexture, paintSea, paintSky, shotFromQuality, splashTexture, uprightWhaleTexture, whaleTexture, type PhotoShot, type WhaleTex } from '../art/whaleArt';
@@ -28,10 +29,15 @@ import { RIDE_SEAT, colinTexture } from '../art/colinArt';
  * Photo quality = how much of an ID feature is out of the water × how centered it is × how
  * close the whale is. ID features: the dorsal fin + saddle patch (a normal surfacing), the
  * eye patch (a spy-hop), or a humpback's fluke underside (a fluke-up dive; a humpback's
- * dorsal fin is only a so-so ID). The best shot of any whale goes to the Identify scene,
- * along with which feature it shows.
+ * dorsal fin is only a so-so ID).
+ *
+ * Every photo is kept as it was taken (`capture`: the frame drawn into a texture, without the
+ * viewfinder or messages) along with which whales are in it and how good an ID shot each is.
+ * The whole roll goes to the Identify scene. The whales are painted at screen sharpness
+ * (`D`), so fin nicks and saddles survive in the photos; the sea and sky stay chunky.
+ * A good shot of a new kind of wildlife (or of Colin) earns a shot back.
  */
-const SHOTS = 5;
+const SHOTS = 10;
 /** Points for a wildlife photo (first of each kind), and for a bald eagle. */
 const WILDLIFE_POINTS = 15;
 const EAGLE_POINTS = 50;
@@ -42,7 +48,9 @@ const EAGLE_SPEEDUP = 3;
  * ID guides, though it's a real (and much-photographed) male orca thing.
  */
 const FLOYD_BREACHERS = new Set(['T137A']); // Jack
-const SESSION_MS = 45_000;
+const SESSION_MS = 60_000;
+/** A wildlife shot this close to the frame's center (design px) earns a shot back. */
+const REFUND_DX = 60, REFUND_DY = 45;
 const HORIZON = 300;
 const S = CLOSEUP_PX;
 const snap = (v: number) => Math.round(v / S) * S;
@@ -123,6 +131,16 @@ export class PhotoScene extends Phaser.Scene {
   /** The encounter whale's current exposure (read by `npm run verify`). */
   exposure = 0;
   private shotsLeft = SHOTS;
+  /** The roll so far. */
+  photos: TakenPhoto[] = [];
+  /** What the group was seen doing (for the ecotype call). */
+  private huntClue: HuntClue = null;
+  /** Whale textures are painted this many times finer than the art pixel (screen sharpness). */
+  private D = 1;
+  /** Design px per whale-texture px. */
+  private get px() {
+    return S / this.D;
+  }
   /** Best photo of each whale so far, and which feature it shows. */
   private best = new Map<string, { q: number; view: IdView; shot: PhotoShot }>();
   private waves = 0;
@@ -146,6 +164,11 @@ export class PhotoScene extends Phaser.Scene {
 
   create(data: { whaleId: string; script?: { moves?: ScriptedMove[]; hunt?: boolean }; prey?: string; colin?: string }) {
     fitToDesign(this, { backdrop: PALETTE.seaDark });
+    this.D = Math.min(2, Math.max(1, Math.ceil(designZoom(this) - 0.01)));
+    // Last encounter's photos are done with (the ID step has closed).
+    for (const k of this.textures.getTextureKeys()) if (k.startsWith('shot-')) this.textures.remove(k);
+    this.photos = [];
+    this.huntClue = null;
     this.whale = getWhale(data.whaleId);
     this.scriptMoves = [...(data.script?.moves ?? [])];
     this.scriptHunt = !!data.script?.hunt;
@@ -237,15 +260,16 @@ export class PhotoScene extends Phaser.Scene {
       const age = p.birthYear ? GAME_YEAR - p.birthYear : 20;
       const size = age <= 2 ? 0.55 : age <= 6 ? 0.75 : 1;
       const scale = Math.round((0.3 + 0.42 * c) * size * 20) / 20;
-      const side = whaleTexture(this, p.id, p.species, p.features, scale);
+      // Painted D times finer and shown at S / D: as sharp as the screen.
+      const side = whaleTexture(this, p.id, p.species, p.features, scale * this.D);
       const up = uprightWhaleTexture(this, side);
-      const breachTex = FLOYD_BREACHERS.has(p.id) ? whaleTexture(this, p.id, p.species, p.features, scale, 1, true) : undefined;
-      const fluke = p.features.fluke ? flukeTexture(this, p.id, p.features.fluke, scale) : undefined;
+      const breachTex = FLOYD_BREACHERS.has(p.id) ? whaleTexture(this, p.id, p.species, p.features, scale * this.D, 1, true) : undefined;
+      const fluke = p.features.fluke ? flukeTexture(this, p.id, p.features.fluke, scale * this.D) : undefined;
       const spread = 480 / Math.max(1, members.length - 1);
       const x0 = members.length === 1 ? 420 : 200 + i * spread + Phaser.Math.Between(-40, 40);
       const x = dir === 1 ? x0 : GAME_WIDTH - x0;
       const water = snap(waterAt(c));
-      const img = this.add.image(x, water + 300, side.key).setScale(S).setVisible(false).setFlipX(dir === 1).setDepth(c * 100);
+      const img = this.add.image(x, water + 300, side.key).setScale(this.px).setVisible(false).setFlipX(dir === 1).setDepth(c * 100);
       const foam = this.add.image(x, water, splashTexture(this, 34 * scale, 4 * scale + 2)).setOrigin(0.5, 0.7).setScale(S).setAlpha(0).setDepth(c * 100 + 0.5);
       this.whales.push({
         profile: p, c, water, scale, side, breachTex, up, fluke, img, foam, x, dir, speed: Phaser.Math.FloatBetween(5, 9) * (0.6 + c * 0.6),
@@ -354,7 +378,8 @@ export class PhotoScene extends Phaser.Scene {
       }
       const t = Math.min(1, (this.time.now - w.t0) / w.dur);
       const facing = w.dir === 1 ? 1 : -1; // +1 = head to the right
-      const finH = w.side.finH * S;
+      const px = this.px;
+      const finH = w.side.finH * px;
       w.view = 'side';
 
       if (w.mode === 'fluke') {
@@ -363,9 +388,9 @@ export class PhotoScene extends Phaser.Scene {
         const k = t < 0.35 ? smooth(t / 0.35) : t < 0.7 ? 1 : 1 - smooth((t - 0.7) / 0.3);
         w.e = k;
         w.view = 'fluke';
-        const junction = w.water + (1 - k) * (fl.top + 4) * S - k * fl.hw * 0.25 * S;
+        const junction = w.water + (1 - k) * (fl.top * px + 4 * S) - k * fl.hw * 0.25 * px;
         w.img.setPosition(snap(w.x), snap(junction));
-        this.cropTo(w.img, fl.h, junction - fl.originY * fl.h * S, w.water);
+        this.cropTo(w.img, fl.h, junction - fl.originY * fl.h * px, w.water, px);
         w.foam.setPosition(snap(w.x), w.water).setAlpha(k > 0.05 ? 1 : 0);
         if (!w.blown && t >= 0.72) {
           w.blown = true; // reuse as "slip-under splash done"
@@ -383,7 +408,7 @@ export class PhotoScene extends Phaser.Scene {
         // At the peak the back is up far enough to show the whole saddle patch.
         const baseY = w.water + (1 - w.e) * (finH + 8) - w.e * this.backUp(w) * w.scale * S + bob;
         w.img.setPosition(snap(w.x), snap(baseY));
-        this.cropTo(w.img, w.side.h, baseY - w.side.originY * w.side.h * S, w.water);
+        this.cropTo(w.img, w.side.h, baseY - w.side.originY * w.side.h * px, w.water, px);
         w.foam.setPosition(snap(w.x), w.water).setAlpha(w.e > 0.05 ? Math.min(1, w.e * 1.4) : 0);
       } else if (w.mode === 'porpoise') {
         // A few rolling breaths in a row: head and blow, then the back and the little dorsal fin
@@ -402,7 +427,7 @@ export class PhotoScene extends Phaser.Scene {
         }
         const baseY = w.water + (1 - w.e) * (finH + 8) - w.e * (this.backUp(w) + 6 * arch) * w.scale * S;
         w.img.setPosition(snap(w.x), snap(baseY));
-        this.cropTo(w.img, w.side.h, baseY - w.side.originY * w.side.h * S, w.water);
+        this.cropTo(w.img, w.side.h, baseY - w.side.originY * w.side.h * px, w.water, px);
         w.foam.setPosition(snap(w.x), w.water).setAlpha(w.e > 0.05 ? Math.min(1, w.e * 1.4) : 0);
       } else if (w.mode === 'breach') {
         // Launch nose-up out of the water, arc over, crash down on the side.
@@ -428,7 +453,7 @@ export class PhotoScene extends Phaser.Scene {
         } else w.e = 0.15 * k;
         const top = w.water - k * rise;
         w.img.setPosition(snap(w.x), snap(top));
-        this.cropTo(w.img, w.up.h, top, w.water);
+        this.cropTo(w.img, w.up.h, top, w.water, px);
         w.foam.setPosition(snap(w.x), w.water).setAlpha(k > 0.05 ? 1 : 0);
       }
 
@@ -454,9 +479,9 @@ export class PhotoScene extends Phaser.Scene {
     return w.fluke ? 7 : SURFACED_BACK / 2;
   }
 
-  /** Show only the rows of an image that are above its water line. */
-  private cropTo(img: Phaser.GameObjects.Image, texH: number, imgTop: number, water: number) {
-    const rows = Phaser.Math.Clamp(Math.ceil((water - imgTop) / S), 0, texH);
+  /** Show only the rows of an image that are above its water line (`texel`: design px per texture px). */
+  private cropTo(img: Phaser.GameObjects.Image, texH: number, imgTop: number, water: number, texel = S) {
+    const rows = Phaser.Math.Clamp(Math.ceil((water - imgTop) / texel), 0, texH);
     img.setCrop(0, 0, img.frame.width, rows);
   }
 
@@ -528,12 +553,13 @@ export class PhotoScene extends Phaser.Scene {
     if (c.gag === 'ride') {
       // His seat is on the back just ahead of the fin; he turns and tilts with the whale.
       const tex = w.breachTex ?? w.side;
-      let sx = (tex.originX - tex.bodyOriginX) * tex.w - 0.6 * 33 * w.scale;
-      const sy = (tex.originY - tex.bodyOriginY) * tex.h + 1;
+      // (Texture px: the whale is painted D times finer than the art pixel.)
+      let sx = (tex.originX - tex.bodyOriginX) * tex.w - 0.6 * 33 * w.scale * this.D;
+      const sy = (tex.originY - tex.bodyOriginY) * tex.h + this.D;
       if (w.img.flipX) sx = -sx;
       const a = Phaser.Math.DegToRad(w.img.angle);
-      const x = w.img.x + (sx * Math.cos(a) - sy * Math.sin(a)) * S;
-      const y = w.img.y + (sx * Math.sin(a) + sy * Math.cos(a)) * S;
+      const x = w.img.x + (sx * Math.cos(a) - sy * Math.sin(a)) * this.px;
+      const y = w.img.y + (sx * Math.sin(a) + sy * Math.cos(a)) * this.px;
       c.img.setPosition(snap(x), snap(y)).setAngle(w.img.angle).setFlipX(w.img.flipX);
       if (!c.peaked && t >= 0.4) {
         c.peaked = true;
@@ -543,8 +569,8 @@ export class PhotoScene extends Phaser.Scene {
     } else {
       // Standing on the tip of the whale's nose, arms up.
       const nose = this.noseOf(w.up.key);
-      const nx = (nose.col - w.up.originX * w.up.w) * S * (w.img.flipX ? -1 : 1);
-      c.img.setPosition(snap(w.img.x + nx), snap(w.img.y + nose.row * S)).setAngle(0).setFlipX(false);
+      const nx = (nose.col - w.up.originX * w.up.w) * this.px * (w.img.flipX ? -1 : 1);
+      c.img.setPosition(snap(w.img.x + nx), snap(w.img.y + nose.row * this.px)).setAngle(0).setFlipX(false);
       if (!c.peaked && t >= 0.32) {
         c.peaked = true;
         toast(this, GAG.trainer.peak, 120, { minor: true });
@@ -625,6 +651,7 @@ export class PhotoScene extends Phaser.Scene {
     }
 
     // Residents: salmon leap ahead of the chasing whales.
+    this.huntClue = { kind: 'salmon' };
     toast(this, 'They\'re chasing salmon!', 150);
     for (let k = 0; k < 3; k++) {
       this.time.delayedCall(300 + k * 1300, () => this.salmonLeap(lead.x + lead.dir * (90 + k * 40), lead.water, lead.dir));
@@ -659,6 +686,7 @@ export class PhotoScene extends Phaser.Scene {
    */
   private biggsHunt(lead: PhotoWhale, hunters: PhotoWhale[]) {
     const prey = this.pickPrey();
+    this.huntClue = { kind: 'mammal', prey: prey.name };
     const dir = lead.dir;
     const c = Phaser.Math.Clamp(lead.c + 0.05, 0, 1);
     const water = snap(waterAt(c));
@@ -897,7 +925,7 @@ export class PhotoScene extends Phaser.Scene {
     };
     loop(2500, 6000, () => this.flyBy('gull', 'gull'));
     // Bald eagles: regulars where the location lists them, an occasional treat anywhere else
-    // (they nest all over the San Juans). The first one comes early: there are only 5 shots.
+    // (they nest all over the San Juans). The first one comes early, while there are shots to spare.
     if (names.has('eagle')) {
       this.time.delayedCall(Phaser.Math.Between(1500, 4000), () => !this.finished && this.flyBy('eagle', names.get('eagle')!));
       this.time.delayedCall(4000, () => loop(7000, 12000, () => this.flyBy('eagle', names.get('eagle')!)));
@@ -1029,23 +1057,26 @@ export class PhotoScene extends Phaser.Scene {
   private snap() {
     if (this.finished || this.shotsLeft <= 0) return;
     this.shotsLeft--;
-    this.updateShots();
-    this.cameras.main.flash(120, 255, 255, 255);
     const vx = this.viewfinder.x, vy = this.viewfinder.y;
+    // The frame as it is right now, before the flash.
+    const photo: TakenPhoto = { key: this.capture(vx, vy), whales: [] };
+    this.photos.push(photo);
+    this.cameras.main.flash(120, 255, 255, 255);
+    let refund = false;
 
     let bestQ = 0;
     let bestView: IdView = 'side';
     let behavior: string | null = null;
     for (const w of this.whales) {
       if (w.mode === 'under') continue;
-      const finH = w.side.finH * S;
+      const finH = w.side.finH * this.px;
       // Aim point: the middle of the fin for a normal surfacing, the eye patch for a spy-hop,
       // the middle of the flukes, or the body for the rest.
       const ax = w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge' || w.mode === 'fluke' ? w.img.x : w.x;
       const ay = w.mode === 'breach' ? w.img.y
         : w.mode === 'spyhop' ? w.img.y + 60 * w.scale
         : w.mode === 'lunge' ? w.img.y + 20 * w.scale
-        : w.mode === 'fluke' ? w.img.y - w.fluke!.hw * 0.3 * S
+        : w.mode === 'fluke' ? w.img.y - w.fluke!.hw * 0.3 * this.px
         : w.img.y - finH * 0.4;
       const fx = (vx - ax) / 150, fy = (vy - ay) / 130;
       const centered = Phaser.Math.Clamp(1 - (Math.abs(fx) + Math.abs(fy)), 0, 1);
@@ -1059,6 +1090,11 @@ export class PhotoScene extends Phaser.Scene {
       const shot: PhotoShot = { e: w.e, fx, fy, res: 0.4 + 0.6 * near, blur: w.mode === 'breach' };
       if (q > (this.best.get(id)?.q ?? 0)) this.best.set(id, { q, view: w.view, shot });
       if (q > bestQ) [bestQ, bestView] = [q, w.view];
+      // In the frame (and up out of the water): it's in this photo.
+      const inX = (ax - (vx - PHOTO_W / 2)) / PHOTO_W, inY = (ay - (vy - PHOTO_H / 2)) / PHOTO_H;
+      if (w.e > 0.05 && inX > -0.05 && inX < 1.05 && inY > -0.05 && inY < 1.05) {
+        photo.whales.push({ id, q, view: w.view, cls: whaleClass(w.profile), x: Phaser.Math.Clamp(inX, 0, 1), y: Phaser.Math.Clamp(inY, 0, 1) });
+      }
       if (centered > 0.35 && !w.bonusTaken && (w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge')) {
         w.bonusTaken = true;
         const floyd = w.mode === 'breach' && !!w.breachTex;
@@ -1089,12 +1125,14 @@ export class PhotoScene extends Phaser.Scene {
       if (Math.abs(b.centerX - vx) < 110 && Math.abs(b.centerY - vy) < 80) {
         if ((col.state === 'on' || col.state === 'off') && !col.gagTaken) {
           col.gagTaken = true;
+          refund = true;
           behavior = GAG[col.gag].photo;
           GameState.score += GAG_POINTS;
           GameState.addHappiness(5);
           GameState.log.push(GAG[col.gag].log);
         } else if (col.state === 'swim' && !col.swimTaken && !behavior) {
           col.swimTaken = true;
+          refund = true;
           behavior = SWIM_PHOTO.label;
           GameState.score += SWIM_PHOTO.points;
           GameState.log.push('Photographed Colin in the water');
@@ -1108,6 +1146,8 @@ export class PhotoScene extends Phaser.Scene {
     const eagle = fresh?.kind === 'eagle';
     if (fresh) {
       this.photographed.add(fresh.kind);
+      // A good one (well framed) earns the shot back.
+      if (Math.abs(fresh.img.x - vx) < REFUND_DX && Math.abs(fresh.img.y - vy) < REFUND_DY) refund = true;
       GameState.score += eagle ? EAGLE_POINTS : WILDLIFE_POINTS;
       if (eagle) GameState.addHappiness(2);
       GameState.log.push(`Photographed a ${fresh.name}`);
@@ -1117,10 +1157,35 @@ export class PhotoScene extends Phaser.Scene {
     const msg = (bestQ > 0.7 && bestView !== 'side' ? great : behavior)
       ?? (bestQ > 0.7 ? great : bestQ > 0.35 ? 'Okay shot…' : bestQ > 0.05 ? 'Too far, or mostly splash.'
         : eagle ? `BALD EAGLE! 🦅 +${EAGLE_POINTS}` : fresh ? `Nice ${fresh.name}!` : inFrame.length ? `Another ${inFrame[0].name}.` : 'Just water. 🌊');
-    toast(this, msg, 90);
+    if (refund) {
+      this.shotsLeft++;
+      GameState.log.push('Earned a shot back');
+    }
+    this.updateShots();
+    toast(this, refund ? `${msg} +1 📸` : msg, 90);
     // A good whale shot with an eagle in it too: still say so.
     if (eagle && (behavior || bestQ > 0.05)) toast(this, `BALD EAGLE! 🦅 +${EAGLE_POINTS}`, 90);
     if (this.shotsLeft <= 0) this.time.delayedCall(800, () => this.finish());
+  }
+
+  /**
+   * The photo itself: everything under the viewfinder (whales, wildlife, splashes, sky and sea,
+   * but not the viewfinder, the HUD or messages) drawn into a texture `shot-<n>`. It's saved
+   * as sharp as the Identify scene will show it (BIG_PHOTO_W wide, one texel per screen pixel).
+   */
+  private capture(vx: number, vy: number): string {
+    const key = `shot-${this.photos.length}`;
+    if (this.textures.exists(key)) this.textures.remove(key);
+    const R = Math.min(4, designZoom(this) * (BIG_PHOTO_W / PHOTO_W));
+    const dt = this.textures.addDynamicTexture(key, Math.round(PHOTO_W * R), Math.round(PHOTO_H * R))!;
+    dt.camera.setZoom(R).centerOn(vx, vy);
+    // Back to front, the way the scene draws them (a stable sort keeps the add order for ties).
+    const list = (this.children.list as (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Depth & Phaser.GameObjects.Components.Visible & Phaser.GameObjects.Components.AlphaSingle)[])
+      .filter((o) => o.depth < 5000 && o.visible && o.alpha > 0)
+      .sort((a, b) => a.depth - b.depth);
+    dt.draw(list);
+    dt.render();
+    return key;
   }
 
   private updateShots() {
@@ -1131,9 +1196,10 @@ export class PhotoScene extends Phaser.Scene {
     if (this.finished) return;
     this.finished = true;
     toast(this, 'Long dive… let’s check the photos!', 200);
-    // The best photo of any whale goes to the ID guide (the encounter whale wins ties).
-    let id = this.whale.id, best = this.best.get(id) ?? { q: 0, view: this.whale.features.fluke ? 'fluke' : 'side' as IdView, shot: shotFromQuality(0.1) }; // no whale photo: a far, half-sunk fin from the burst
-    for (const [other, b] of this.best) if (b.q > best.q + 0.05) [id, best] = [other, b];
-    this.time.delayedCall(1500, () => this.scene.start(SCENES.Identify, { whaleId: id, quality: best.q, view: best.view, shot: best.shot }));
+    // The whole roll goes to the ID guide, with the encounter's whale (its family is the answer).
+    // If no photo shows a whale, the guide falls back to a far, half-sunk fin from the burst.
+    const best = this.best.get(this.whale.id) ?? { q: 0.1, view: (this.whale.features.fluke ? 'fluke' : 'side') as IdView, shot: shotFromQuality(0.1) };
+    const data = { whaleId: this.whale.id, photos: this.photos, hunt: this.huntClue, quality: best.q, view: best.view, shot: best.shot };
+    this.time.delayedCall(1500, () => this.scene.start(SCENES.Identify, data));
   }
 }

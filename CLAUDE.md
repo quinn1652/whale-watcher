@@ -14,7 +14,7 @@ boat chores (puke, bathrooms, dumb questions, the captain's puns).
 npm run dev         # Vite dev server (port 8080, falls back if it's taken)
 npm run build       # type-check + production build (run before every commit)
 npm run verify      # headless-Chrome checks + screenshots in .shots/ (run it as its own command, see Workflow)
-npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idmarks | fincards | questions | minigames | sightings | newtrip | startup | touch | mobile
+npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idflow | idmarks | fincards | questions | minigames | sightings | newtrip | startup | touch | mobile
 PHONE=pixel-7 npm run verify -- mobile   # every screen on one emulated phone (default: all of them)
 npm run icon        # redraw the Home Screen / tab icon → public/*.png
 npm run map:data    # re-download OSM coastline → src/data/coastline.json (rarely needed)
@@ -103,16 +103,24 @@ per-pixel noise to new art. Use more ramp steps (`blendRamp`) when a big gradien
 - The boat world uses `ART_SCALE` = 2 (32px tiles, 32×48 characters).
 - Close-ups are painted at art resolution and shown at `setScale(CLOSEUP_PX)`, with positions
   snapped to that grid.
-  Exception: the Identify photo and ID cards are painted at screen sharpness (`density` in
-  IdentifyScene, up to 4x the art pixel) so fin nicks and saddles are easy to compare; only the
-  whale is sharp, the sky and sea stay chunky (`detail` in `paintIdView` / `paintPhoto`).
+  Exception: whales are painted at screen sharpness wherever they're compared. In Photo
+  (`D`, up to 2x finer, shown at `S / D`; use `px` for whale texture sizes) and on the ID
+  cards (`density` in IdentifyScene). Only the whale is sharp; the sky, sea and splashes stay chunky.
 - Character sheets use frames `down0 down1 up0 up1 side0 side1`, with the side frames facing right.
-- Whales in Photo and Identify are drawn from each whale's `FinFeatures`. A photo shows one ID
-  view (`side` fin + saddle, `eye` patch from a spy-hop, or a humpback `fluke`), and the ID
-  cards show the same view (`paintIdView`).
-  The ID photo is the shot as taken (`PhotoShot` → `paintPhoto`): bad timing sinks the
-  feature under the water line, bad aim cuts it off at the frame edge, distance makes it
-  blocky, a breach smears it. No splash overlays: that's not how real ID photos fail. Keep nicks, saddle shapes, eye patches and fluke
+- **Photo-ID flow.** Each snap keeps the real frame (`PhotoScene.capture`: the scene drawn into a
+  `shot-<n>` DynamicTexture without the viewfinder or messages) plus which whales are in it
+  (`TakenPhoto` in `src/data/photoId.ts`: quality, view, class, position). 10 shots per
+  encounter; a well-framed shot of a new kind of wildlife or of Colin earns a shot back.
+  Identify shows that roll and goes: ecotype call (graded, corrected if wrong, before any
+  family name shows) → count the group by class (`whaleClass`: adult male / female-juvenile /
+  calf; families must have at least that many, `familyRoster`) → pick the family from its
+  members' pages (2 guesses) → a roulette lands on one of the 3 best shots of the family →
+  which whale. Humpbacks skip to the roulette. Dev URLs without a roll get one painted photo
+  (`PhotoShot` → `paintPhoto`). `npm run verify -- idflow` walks the whole flow.
+- Whales are drawn from each whale's `FinFeatures`. An ID shot shows one view (`side` fin +
+  saddle, `eye` patch from a spy-hop, or a humpback `fluke`), and the ID cards show the same
+  view (`paintIdView`; `finCloseupTexture` for the family pages). No splash overlays on photos:
+  that's not how real ID photos fail. Keep nicks, saddle shapes, eye patches and fluke
   patterns readable on the small cards, since telling individuals apart is the whole
   mechanic; the `idmarks` check paints family galleries to eyeball, and `fincards` saves every
   fin-card whale's ID card to `.shots/fincards/` to compare with the references.

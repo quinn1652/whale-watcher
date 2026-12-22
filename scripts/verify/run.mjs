@@ -35,6 +35,7 @@ const CHECKS = {
   gift: checks.gift,
   characters: checks.characters,
   colin: checks.colin,
+  idflow: checks.idflow,
 };
 
 const args = process.argv.slice(2);
