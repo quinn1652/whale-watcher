@@ -1546,6 +1546,37 @@ export async function characters(browser, base) {
   check(keys.includes('colin'), `Colin's sheet exists (${keys.join(', ')})`);
   await shot(page, 'characters');
   await page.close();
+
+  // The guests: 24 looks, front view, in a lineup (.shots/characters-guests.png).
+  const p2 = await openPage(browser, base, '', { width: 1280, height: 360 });
+  await sleep(1500);
+  const n = await p2.evaluate(() => {
+    const game = window.__game;
+    const keys = [];
+    for (let i = 0; game.textures.exists(`guest${i}`); i++) keys.push(`guest${i}`);
+    const zoom = 3, per = 12, w = 32 * zoom, h = 48 * zoom;
+    const out = document.createElement('canvas');
+    out.width = per * (w + 8);
+    out.height = Math.ceil(keys.length / per) * (h + 8);
+    const c = out.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    keys.forEach((k, i) => c.drawImage(game.textures.get(k).getSourceImage(), 0, 0, 32, 48, (i % per) * (w + 8), Math.floor(i / per) * (h + 8), w, h));
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:1000;background:#9fb8c6;padding:8px';
+    wrap.append(out);
+    document.body.append(wrap);
+    return keys.length;
+  });
+  check(n >= 20, `there are plenty of guest looks (${n})`);
+  await shot(p2, 'characters-guests');
+  await p2.close();
+
+  // On the boat, nobody has a twin.
+  const p3 = await openPage(browser, base, '?scene=Boat');
+  await sleep(1500);
+  const g = await p3.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); const t = b.guests.map((g) => g.sprite.texture.key); return { n: t.length, unique: new Set(t).size }; })()`);
+  check(g.n >= 12 && g.unique === g.n, `every guest on the boat looks different (${g.unique} looks for ${g.n} guests)`);
+  await p3.close();
 }
 
 /** Colin: a snack for Sam, a repair, a cannonball off the boat, and the photo gags. */

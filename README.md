@@ -92,7 +92,7 @@ Characters are generated in code until you swap in a hand-drawn sheet:
    export const HAND_DRAWN: Record<string, string> = { sam: 'assets/sprites/sam.png' };
    ```
 
-The same steps work for `captain` and `guest0`–`guest7`.
+The same steps work for `captain` and `guest0`–`guest23`.
 
 ## Dev shortcuts
 

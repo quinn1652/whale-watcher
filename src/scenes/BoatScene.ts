@@ -696,15 +696,18 @@ export class BoatScene extends Phaser.Scene {
       sprite.setDepth(sprite.y);
       this.guests.push({ sprite, home: { tile, x, y, frame, flip }, mode: 'home', tile, path: [], leg: 'out', gear: {} });
     };
+    // Every guest looks different: a fresh shuffle of the looks each trip, one each.
+    const looks = Phaser.Utils.Array.Shuffle(Array.from({ length: GUEST_COUNT }, (_, i) => `guest${i}`));
+    const look = () => looks.pop() ?? `guest${Phaser.Math.Between(0, GUEST_COUNT - 1)}`;
     // Seated guests in the window booths, facing their table (side frames face right: flip to face the stern).
     const seats = Phaser.Utils.Array.Shuffle([...findTiles('r'), ...findTiles('l')]).slice(0, 9);
-    seats.forEach((s, i) => add(`guest${i % GUEST_COUNT}`, s, tileX(s.x), tileY(s.y) - 2 * K, 'side0', layoutAt(s.x, s.y) === 'l'));
+    seats.forEach((s) => add(look(), s, tileX(s.x), tileY(s.y) - 2 * K, 'side0', layoutAt(s.x, s.y) === 'l'));
     // A few more standing at the long middle tables (the carpet beside a table, not in an aisle).
     const standing = Phaser.Utils.Array.Shuffle(findTiles('c').filter((t) => layoutAt(t.x + 1, t.y) === 't' || layoutAt(t.x - 1, t.y) === 't')).slice(0, 3);
-    standing.forEach((t, i) => add(`guest${(i + 9) % GUEST_COUNT}`, t, tileX(t.x), tileY(t.y), 'side0', layoutAt(t.x - 1, t.y) === 't'));
+    standing.forEach((t) => add(look(), t, tileX(t.x), tileY(t.y), 'side0', layoutAt(t.x - 1, t.y) === 't'));
     // A few guests at the rails, looking out to sea
     const railSpots = [{ x: 12, y: 1, f: 'up0' }, { x: 20, y: 11, f: 'down0' }, { x: 35, y: 1, f: 'up0' }, { x: 3, y: 3, f: 'side0' }];
-    railSpots.forEach((r, i) => add(`guest${(i + 5) % GUEST_COUNT}`, r, tileX(r.x), tileY(r.y), r.f, r.f === 'side0'));
+    railSpots.forEach((r) => add(look(), r, tileX(r.x), tileY(r.y), r.f, r.f === 'side0'));
   }
 
   // --- Wandering --------------------------------------------------------------

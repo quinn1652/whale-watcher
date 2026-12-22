@@ -219,10 +219,51 @@ export const CAPTAIN_LOOK: CharLook = {
   beard: true, fullBeard: true, longBeard: true, sunglasses: true, ponytail: true, plainCap: true,
 };
 
-const GUEST_TOPS = ['#c0392b', '#27ae60', '#f39c12', '#8e44ad', '#16a085', '#e67e22', '#2c3e50', '#d35400'];
-const GUEST_HAIR = ['#2b1d14', '#6b4423', '#d9b36c', '#9a9a9a', '#111111', '#a0522d'];
-const GUEST_SKIN = ['#f6d2b8', '#e0ac85', '#c68863', '#8d5a3b', '#f1c9a5'];
-export const GUEST_COUNT = 8;
+// Guests: what people really wear on a Salish Sea whale watch (rain shells, fleeces, puffies,
+// hoodies), with all sorts of hair, hats, beards and shades. Every look is different.
+const GUEST_TOPS = [
+  '#c0392b', '#27ae60', '#f39c12', '#8e44ad', '#16a085', '#e67e22', '#2c3e50', '#d35400',
+  '#f2d024', '#1f6f8b', '#7a8b3c', '#b03a6f', '#5d6d7e', '#e8e3d3', '#3a3a3a', '#6c3483',
+  '#2e86c1', '#a04000', '#48c9b0', '#ec7063',
+];
+const GUEST_HAIR = ['#2b1d14', '#6b4423', '#d9b36c', '#9a9a9a', '#111111', '#a0522d', '#e8e0cf', '#4a2c1a', '#8a6a3a', '#c9a35a'];
+const GUEST_SKIN = ['#f6d2b8', '#e0ac85', '#c68863', '#8d5a3b', '#f1c9a5', '#a86b45', '#6b4227', '#ffe0c8'];
+const GUEST_PANTS = ['#3b3b4f', '#5a4a3a', '#34495e', '#2f5f8f', '#7d6b4f', '#1c1c22', '#556b2f', '#6e6e6e'];
+/** How many different guest looks there are (more than ever ride at once, so no twins). */
+export const GUEST_COUNT = 24;
+
+/**
+ * The guest looks: a fixed seed, so a guest looks the same every time, and rerolled until no
+ * two share a hair style + top color, or a top + hair color (the things you notice first).
+ */
+function guestLooks(): CharLook[] {
+  let seed = 9173;
+  const r = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+  const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)];
+  const looks: CharLook[] = [];
+  const seen = new Set<string>();
+  while (looks.length < GUEST_COUNT) {
+    const hairStyle = pick(['short', 'short', 'long', 'long', 'cap', 'cap', 'bald'] as const);
+    const look: CharLook = {
+      hair: pick(GUEST_HAIR), skin: pick(GUEST_SKIN), top: pick(GUEST_TOPS), pants: pick(GUEST_PANTS), hairStyle,
+      capColor: pick(GUEST_TOPS),
+      plainCap: r() < 0.5,
+      ponytail: hairStyle === 'cap' && r() < 0.35,
+      beard: hairStyle !== 'long' && r() < 0.3,
+      sunglasses: r() < 0.22,
+      freckles: r() < 0.1,
+    };
+    if (look.beard && r() < 0.4) look.fullBeard = true;
+    if (look.capColor === look.top) continue;
+    // Not a stand-in for the crew: no long red hair in blue (Sam), no capped ginger beards (Tyson).
+    if (hairStyle === 'long' && look.hair === '#a0522d' && look.top === '#2e86c1') continue;
+    const keys = [`${hairStyle}|${look.top}`, `${look.top}|${look.hair}`];
+    if (keys.some((k) => seen.has(k))) continue;
+    keys.forEach((k) => seen.add(k));
+    looks.push(look);
+  }
+  return looks;
+}
 
 export const CHAR_FRAMES = ['down0', 'down1', 'up0', 'up1', 'side0', 'side1'] as const;
 type Dir = 'down' | 'up' | 'side';
@@ -631,16 +672,7 @@ export function generatePlaceholderArt(scene: Phaser.Scene) {
   makeCharacter(scene, 'sam', SAM_LOOK, 100);
   makeCharacter(scene, 'captain', CAPTAIN_LOOK, 200);
   makeCharacter(scene, 'colin', COLIN_LOOK, 250);
-  for (let i = 0; i < GUEST_COUNT; i++) {
-    makeCharacter(scene, `guest${i}`, {
-      hair: GUEST_HAIR[i % GUEST_HAIR.length],
-      skin: GUEST_SKIN[(i * 3) % GUEST_SKIN.length],
-      top: GUEST_TOPS[i % GUEST_TOPS.length],
-      pants: i % 2 ? '#3b3b4f' : '#5a4a3a',
-      hairStyle: (['short', 'long', 'cap', 'short', 'bald', 'long'] as const)[i % 6],
-      capColor: GUEST_TOPS[(i + 3) % GUEST_TOPS.length],
-    }, 300 + i * 10);
-  }
+  guestLooks().forEach((look, i) => makeCharacter(scene, `guest${i}`, look, 300 + i * 10));
   makeSea(scene);
   makeWildlife(scene);
   makeProps(scene);
