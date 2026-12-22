@@ -32,14 +32,19 @@ export async function openPage(browser, base, query, viewport = { width: 960, he
   await page.setViewport(viewport);
   // Every check shares one browser profile, so this device's save (trips done) carries over.
   // By default the device is a veteran: no curated trips, no gift. `fresh: true` leaves the
-  // save alone (the gift check manages it); `gift` swaps in a test-sealed gift.
+  // save alone (the gift check manages it); `iphone` removes the Fullscreen API; `gift` swaps in a test-sealed gift; `colin` lets
+  // Colin come out on his own.
   if (!opts.fresh) {
     await page.evaluateOnNewDocument(() => {
       localStorage.setItem('ww-trips-done', '100');
       localStorage.removeItem('ww-gift-unlocked');
     });
   }
+  // An iPhone's Safari has no Fullscreen API at all.
+  if (opts.iphone) await page.evaluateOnNewDocument(() => { delete Element.prototype.requestFullscreen; });
   if (opts.gift) await page.evaluateOnNewDocument((g) => { window.__giftOverride = g; }, opts.gift);
+  // Colin's random visits would pop dialogs into other checks: he stays below deck unless asked.
+  if (!opts.colin) await page.evaluateOnNewDocument(() => { window.__colin = 'off'; });
   page.on('pageerror', (e) => check(false, `page error: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error' && !/404/.test(m.text())) check(false, `console error: ${m.text()}`);

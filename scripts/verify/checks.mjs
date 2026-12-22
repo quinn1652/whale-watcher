@@ -27,7 +27,7 @@ export async function playthrough(browser, base) {
   await sleep(800);
   await shot(page, 'boat-events');
 
-  await boat(`b.sam.setPosition(36*${TILE}+16, 6*${TILE}+28); b.whalesOut = { species: 'srkw', expiresAt: 999 };`);
+  await boat(`b.sam.setPosition(41*${TILE}+16, 6*${TILE}+28); b.whalesOut = { species: 'srkw', expiresAt: 999 };`);
   await sleep(300);
   await page.keyboard.press('e');
   await sleep(2500);
@@ -86,12 +86,20 @@ export async function collisions(browser, base) {
   const page = await openPage(browser, base, '?scene=Boat');
   await sleep(1500);
   const pos = () => page.evaluate(`(() => { const s = window.__game.scene.getScene('Boat').sam; return [Math.round(s.body.left), Math.round(s.body.top)]; })()`); // physics body edges
+  // Down the port aisle, aft: the wall of the port head stops her.
+  await page.evaluate(`window.__game.scene.getScene('Boat').sam.setPosition(20 * ${TILE} + 16, 4 * ${TILE} + 28)`);
   await page.keyboard.down('ArrowLeft'); await sleep(2500); await page.keyboard.up('ArrowLeft');
   const [x] = await pos();
-  check(Math.abs(x - 29 * TILE) <= 2, `walking left stops at the cabin wall (body left=${x}, expected ≈${29 * TILE})`);
+  check(Math.abs(x - 10 * TILE) <= 2, `walking aft down the aisle stops at the head's wall (body left=${x}, expected ≈${10 * TILE})`);
   await page.keyboard.down('ArrowUp'); await sleep(1500); await page.keyboard.up('ArrowUp');
   const [, y] = await pos();
-  check(Math.abs(y - 7 * TILE) <= 2, `walking up stops at the wheelhouse wall (body top=${y}, expected ≈${7 * TILE})`);
+  check(Math.abs(y - 3 * TILE) <= 2, `walking up stops at the cabin wall (body top=${y}, expected ≈${3 * TILE})`);
+  // Up at the bow, the tapered railing stops her short of the sea.
+  await page.evaluate(`window.__game.scene.getScene('Boat').sam.setPosition(40 * ${TILE} + 16, 6 * ${TILE} + 28)`);
+  await page.keyboard.down('ArrowUp'); await sleep(1500); await page.keyboard.up('ArrowUp');
+  const [, yb] = await pos();
+  check(Math.abs(yb - 3 * TILE) <= 2, `at the bow, the railing narrows (body top=${yb}, expected ≈${3 * TILE})`);
+  await shot(page, 'boat-bow');
   await page.close();
 }
 
@@ -454,7 +462,8 @@ export async function photo(browser, base) {
     const texts = s.children.list.filter((o) => o.type === 'Text' && o.depth === 10000 && o.active);
     return JSON.stringify(texts.map((t) => { const b = t.getBounds(); return { y: b.y, b: b.y + b.height, x: b.x, r: b.x + b.width }; }));`)));
   const overlaps = boxes.filter((a, i) => boxes.some((o, j) => j > i && a.y < o.b && o.y < a.b && a.x < o.r && o.x < a.r)).length;
-  check(boxes.length >= 3 && overlaps === 0, `several messages at once stack without overlapping (${boxes.length} messages, ${overlaps} overlaps)`);
+  // (Repeats of the same message show once, so the three shots leave at least two.)
+  check(boxes.length >= 2 && overlaps === 0, `several messages at once stack without overlapping (${boxes.length} messages, ${overlaps} overlaps)`);
   await shot(page, 'photo-eagle');
   await page.close();
 }
@@ -466,7 +475,7 @@ export async function guests(browser, base) {
   await sleep(1500);
   // Clear the random events so only the guests we send are moving.
   await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.guests.forEach((g) => b.sendHome(g));
-    b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28); b.cameras.main.setZoom(1);`);
+    b.sam.setPosition(20 * ${TILE} + 16, 4 * ${TILE} + 28); b.cameras.main.setZoom(1);`);
 
   const starts = JSON.parse(await boat(`
     const sent = [0, 1, 2].map(() => b.startStroll(false)).filter(Boolean);
@@ -485,7 +494,7 @@ export async function guests(browser, base) {
         if (g.mode !== 'walking') continue;
         n++;
         const tile = layer.getTileAtWorldXY(g.sprite.x, g.sprite.y - 1);
-        if (!tile || [1, 2, 8, 9].includes(tile.index)) bad++;
+        if (!tile || [1, 2, 8, 9, 12, 13, 14, 15].includes(tile.index)) bad++; // rail, wall, console, counter, table, bow
       }
       return JSON.stringify({ bad, n });`));
     bad += r.bad; samples += r.n;
@@ -531,7 +540,7 @@ export async function guests(browser, base) {
     await boat(`b.sam.body.enable = false; b.sam.setPosition(${puke.gx}, ${puke.gy} + 40); b.cameras.main.setZoom(3);`);
     await sleep(150);
     await shot(page, 'guests-vomit');
-    await boat(`b.cameras.main.setZoom(1); b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28); b.sam.body.enable = true;`);
+    await boat(`b.cameras.main.setZoom(1); b.sam.setPosition(20 * ${TILE} + 16, 4 * ${TILE} + 28); b.sam.body.enable = true;`);
     await sleep(1200);
     await shot(page, 'guests-puke');
   }
@@ -904,15 +913,15 @@ export async function minigames(browser, base) {
     check(frozen.minutes === t0 && frozen.nearCaptain === null, `${kind}: the regular game is frozen (clock ${t0} → ${frozen.minutes}, captain: ${frozen.nearCaptain})`);
 
     // Hustle: 60% faster than normal walking.
-    await boat(`b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28);`);
+    await boat(`b.sam.setPosition(20 * ${TILE} + 16, 4 * ${TILE} + 28);`);
     await page.keyboard.down('ArrowRight'); await sleep(250);
     const vx = await boat(`return b.sam.body.velocity.x;`);
     await page.keyboard.up('ArrowRight');
     check(Math.abs(vx - 75 * 2 * 1.6) < 1, `${kind}: Sam runs 60% faster (${vx} px/s)`);
 
     // Grab 3 at the source (the limit), deliver 3.
-    // The pickup spot: the basket's own tile, or just above the counter for the binoculars.
-    await boat(`b.sam.setPosition(${st.src.x} * ${TILE} + 16, ${st.src.y} * ${TILE} + 28);`);
+    // The pickup spot: inside the naturalist station, where both are in reach.
+    await boat(`b.sam.setPosition(${st.start.x} * ${TILE} + 16, ${st.start.y} * ${TILE} + 28);`);
     await sleep(150);
     for (let i = 0; i < 3; i++) { await page.keyboard.press(' '); await sleep(120); }
     const carrying = await boat(`return b.miniGame.carrying;`);
@@ -948,7 +957,7 @@ export async function minigames(browser, base) {
       b.miniGame.carrying = 1; b.giveItem(g);
       return JSON.stringify({ gained: window.__state.score - before, delivered: b.miniGame.delivered, wearing: !!g.gear['${kind}'] });`));
     check(st2.gained === 1 && st2.delivered === 4 && st2.wearing, `${kind}: giving them another one scores again (${JSON.stringify(st2)})`);
-    await boat(`b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28); b.cameras.main.setZoom(1);`);
+    await boat(`b.sam.setPosition(20 * ${TILE} + 16, 4 * ${TILE} + 28); b.cameras.main.setZoom(1);`);
     await sleep(500);
     await shot(page, `minigame-${kind}-delivered`);
     await boat(`b.cameras.main.setZoom(3);`);
@@ -1160,7 +1169,7 @@ export async function touch(browser, base) {
   await shot(page, 'touch-boat');
 
   // Joystick: thumb down in the lower left, push right.
-  await boat(`b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28);`);
+  await boat(`b.sam.setPosition(20 * ${TILE} + 16, 4 * ${TILE} + 28);`);
   const x0 = await boat(`return b.sam.x;`);
   await ts.touchStart(110, 300);
   for (let i = 1; i <= 5; i++) { await ts.touchMove(110 + i * 14, 300); await sleep(16); }
@@ -1191,7 +1200,7 @@ export async function touch(browser, base) {
   page = await openPage(browser, base, '?scene=Boat', phone);
   await sleep(1500);
   await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {};
-    b.messes.forEach((m) => m.destroy()); b.messes = []; b.sam.setPosition(20 * ${TILE} + 16, 7 * ${TILE} + 28); b.spawnPuke(b.sam.x, b.sam.y);`);
+    b.messes.forEach((m) => m.destroy()); b.messes = []; b.sam.setPosition(20 * ${TILE} + 16, 4 * ${TILE} + 28); b.spawnPuke(b.sam.x, b.sam.y);`);
   await sleep(300);
   await ts.touchStart(ui.x, ui.y);
   await sleep(700);
@@ -1345,7 +1354,10 @@ export async function mobile(browser, base) {
       await page.close();
     };
     const quiet = `b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {};`;
-    await visit('', 'title', ['Title']);
+    // iPhones have no Fullscreen API, so their title screen shows the Home Screen tip.
+    await visit('', 'title', ['Title'], null, 1500, { iphone: name.startsWith('iphone') });
+    const tip = texts.some((t) => t.screen === 'title' && t.text.startsWith('Fullscreen: tap Share'));
+    check(tip === name.startsWith('iphone'), `${name}: Home Screen tip ${tip ? 'shown' : 'hidden'} on the title`);
     await visit('?scene=Boat', 'boat', ['UI'], `${quiet} b.sam.setPosition(b.captain.x, b.captain.y + 10);`);
     // The guest question with the most text, and the captain's pun with its comebacks.
     await visit('?scene=Boat', 'question', ['UI'], `${quiet}
@@ -1515,5 +1527,102 @@ export async function characters(browser, base) {
   });
   check(keys.includes('colin'), `Colin's sheet exists (${keys.join(', ')})`);
   await shot(page, 'characters');
+  await page.close();
+}
+
+/** Colin: a snack for Sam, a repair, a cannonball off the boat, and the photo gags. */
+export async function colin(browser, base) {
+  let page = await openPage(browser, base, '?scene=Boat', undefined, { colin: true });
+  const boat = (fn) => page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); const ui = window.__game.scene.getScene('UI'); ${fn} })()`);
+  const texts = () => boat(`return (function all(list) { return list.flatMap((o) => o.type === 'Container' ? all(o.list) : o.type === 'Text' && o.visible ? [o.text] : []); })(ui.children.list);`);
+  const waitFor = async (expr, ms = 10000) => {
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(150)) if (await boat(`return !!(${expr});`)) return true;
+    return false;
+  };
+  await sleep(1500);
+  await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {}; b.colinNextAt = 1e9;
+    b.sam.setPosition(5 * ${TILE} + 16, 6 * ${TILE} + 28);`);
+
+  // Messages: a busy moment never fills the screen. At most 3 at once on a desktop, no
+  // repeats, and flavor ("minor") lines are skipped while something else is showing.
+  const msgs = await boat(`['One', 'Two', 'Two', 'Three', 'Four', 'Five'].forEach((m) => ui.toast(m)); ui.toast('Flavor', true);
+    return ui.children.list.filter((o) => o.type === 'Text' && o.depth === 10000 && o.active).map((o) => o.text);`);
+  check(msgs.join() === 'Three,Four,Five', `only the latest 3 messages show, no repeats or flavor on top (${msgs.join(', ')})`);
+  await sleep(2500);
+
+  // A snack: up through the hatch, over to Sam, and a dialog.
+  await boat(`b.colinVisit('snack');`);
+  await sleep(350);
+  await shot(page, 'colin-hatch');
+  const talked = await waitFor('ui.busy', 15000);
+  await sleep(1200);
+  const t = await texts();
+  check(talked && t.includes('COLIN'), `Colin comes up from the hatch and brings Sam a snack (${t.find((x) => x.length > 30)?.slice(0, 60)}…)`);
+  await shot(page, 'colin-snack');
+  for (let i = 0; i < 3 && (await boat('return ui.busy;')); i++) { await page.keyboard.press('Enter'); await sleep(500); }
+  await page.keyboard.down('ArrowRight');
+  await sleep(250);
+  const vx = await boat('return b.sam.body.velocity.x;');
+  await page.keyboard.up('ArrowRight');
+  check(Math.round(vx) === Math.round(75 * 2 * 1.35), `eating it gives Sam a sugar rush (${Math.round(vx)} px/s)`);
+  check(await waitFor(`b.colinMode === 'away' && !b.colin.visible`, 20000), 'then he goes back down the hatch');
+
+  // A repair: the head is dirty, he deals with it (Sam gets no points for it).
+  await boat(`b.dirtyHead(); b.sam.setPosition(10 * ${TILE} + 16, 5 * ${TILE} + 28);`);
+  await page.evaluate(async () => {
+    const { FIXES } = await import('/src/data/colin.ts');
+    const b = window.__game.scene.getScene('Boat');
+    const fix = FIXES.find((f) => f.effect === 'head');
+    const job = b.colinAppear();
+    b.time.delayedCall(500, () => b.colinWalk(fix.stand, 88, () => b.colinWork(job, fix)));
+  });
+  check(await waitFor(`b.colinTile.x === 8 && b.colinTile.y === 4 && b.colinMode === 'busy'`, 15000), 'he walks into the head to fix it');
+  await sleep(1400);
+  await shot(page, 'colin-fix');
+  check(await waitFor('!b.headDirty', 6000), 'and the head is clean afterwards');
+  await waitFor(`b.colinMode === 'away'`, 20000);
+
+  // The cannonball: an encounter off the port rail, and he goes in.
+  await boat(`b.sam.setPosition(20 * ${TILE} + 16, 1 * ${TILE} + 28); b.startEncounter('biggs', 'port', 'T137A'); b.colinDive('ride');`);
+  await sleep(1700);
+  await shot(page, 'colin-run');
+  check(await waitFor(`b.colinMode === 'swimming' && b.colinSwimmer && b.colinSwimmer.y < 0`, 12000), 'Colin runs to the port rail and jumps in with the whales');
+  await sleep(1200);
+  await shot(page, 'colin-overboard');
+  await boat('b.openCamera();');
+  const photo = (fn) => page.evaluate(`(() => { const p = window.__game.scene.getScene('Photo'); ${fn} })()`);
+  await sleep(1500);
+  check(await photo('return !!p.colin && p.colin.gag === "ride";'), 'the photos have Colin in them');
+  await shot(page, 'colin-swim');
+  const waitPhoto = async (expr, ms) => {
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(80)) if (await photo(`return !!(${expr});`)) return true;
+    return false;
+  };
+  const riding = await waitPhoto(`p.colin.state === 'on' && (p.time.now - p.whales[0].t0) / p.whales[0].dur > 0.38`, 15000);
+  await shot(page, 'colin-ride');
+  // On the whale: his seat is on the whale's body, not floating off it.
+  const onWhale = await photo(`const w = p.whales[0].img.getBounds(), c = p.colin.img; return w.contains(c.x, c.y);`);
+  check(riding && onWhale, `he rides the breach, sitting on the whale (${JSON.stringify({ riding, onWhale })})`);
+  await photo(`p.viewfinder.setPosition(p.colin.img.getBounds().centerX, p.colin.img.getBounds().centerY); p.snap();`);
+  const log = await page.evaluate(async () => (await import('/src/state/GameState.ts')).GameState.log);
+  check(log.some((l) => l.includes('Colin riding')), 'a photo of it gets the Colin bonus');
+  await sleep(300);
+  await shot(page, 'colin-ride-photo');
+  check(await waitPhoto(`p.colin.state === 'swim'`, 5000), 'he gets thrown off and goes back to treading water');
+  await page.close();
+
+  // The spy-hop: arms up on the whale's nose, SeaWorld style.
+  page = await openPage(browser, base, '?scene=Photo&whaleId=K36&colin=trainer', undefined, { colin: true });
+  const p2 = (fn) => page.evaluate(`(() => { const p = window.__game.scene.getScene('Photo'); ${fn} })()`);
+  let up = false;
+  for (const t0 = Date.now(); Date.now() - t0 < 16000 && !up; await sleep(80)) {
+    up = await p2(`return !!p && !!p.colin && p.colin.state === 'on' && (p.time.now - p.whales[0].t0) / p.whales[0].dur > 0.4;`);
+  }
+  await shot(page, 'colin-trainer');
+  // His feet on the tip of the nose: the middle of the whale's topmost row of pixels.
+  const pose = await p2(`const w = p.whales[0], c = p.colin.img, n = p.noseOf(w.up.key);
+    const noseX = w.img.x + (n.col - w.up.originX * w.up.w) * 2 * (w.img.flipX ? -1 : 1), noseY = w.img.y + n.row * 2;
+    return { dx: Math.round(Math.abs(c.x - noseX)), dy: Math.round(Math.abs(c.y - noseY)) };`);
+  check(up && pose.dx <= 2 && pose.dy <= 2, `he stands on the tip of the spy-hopping whale's nose (${JSON.stringify({ up, ...pose })})`);
   await page.close();
 }

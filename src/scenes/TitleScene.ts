@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { GameState } from '../state/GameState';
-import { hint } from '../ui/touch';
+import { hint, needsHomeScreen } from '../ui/touch';
 import { giftUnlocked } from '../state/save';
 import { makeButton } from '../ui/widgets';
 
@@ -27,6 +27,14 @@ export class TitleScene extends Phaser.Scene {
 
     const start = this.add.text(width / 2, height - 60, hint('PRESS E OR CLICK TO BOARD', 'TAP TO BOARD'), TEXT.h2).setOrigin(0.5);
     this.tweens.add({ targets: start, alpha: 0.2, yoyo: true, repeat: -1, duration: 600 });
+
+    // iPhones can't put a web page fullscreen; "Add to Home Screen" opens it fullscreen instead.
+    if (needsHomeScreen()) {
+      this.add
+        .text(width / 2, height - 22, 'Fullscreen: tap Share, then "Add to Home Screen"', { ...TEXT.small, color: '#bfe3f2' })
+        .setOrigin(0.5)
+        .setName('home-screen-tip');
+    }
 
     let started = false;
     // Once the gift is unlocked, it can be opened again from here (it asks the question again).

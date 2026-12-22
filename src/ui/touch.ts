@@ -64,6 +64,18 @@ export function canGoFullscreen() {
 }
 
 /**
+ * An iPhone browser: there is no Fullscreen API, so the only way to play fullscreen is to add the
+ * game to the Home Screen (which opens it fullscreen, see index.html). False once it's running
+ * from the Home Screen, or wherever the fullscreen button works.
+ */
+export function needsHomeScreen() {
+  const homeScreen =
+    (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+    matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  return touch.enabled && !homeScreen && !document.documentElement.requestFullscreen;
+}
+
+/**
  * Fullscreen, locked to landscape. Browsers only allow this from a tap (a user gesture), so call
  * it from a touch or pointer-up handler. Quietly does nothing where it isn't supported.
  */

@@ -30,9 +30,17 @@ export const T = {
   WHEEL_FLOOR: 7,
   CONSOLE: 8,
   COUNTER: 9,
+  /** Booth benches running across the boat: the guest faces the bow (fwd) or the stern (aft). */
+  BENCH_FWD: 10,
+  BENCH_AFT: 11,
+  TABLE: 12,
+  /** The tapered bow: deck cut on a diagonal (the railing is drawn over it in BoatScene). */
+  BOW_PORT: 13,
+  BOW_STBD: 14,
+  BOW_TIP: 15,
 } as const;
-export const SOLID_TILES = [T.RAIL, T.WALL, T.SEAT, T.CONSOLE, T.COUNTER];
-const TILE_COUNT = 10;
+export const SOLID_TILES = [T.RAIL, T.WALL, T.SEAT, T.CONSOLE, T.COUNTER, T.BENCH_FWD, T.BENCH_AFT, T.TABLE, T.BOW_PORT, T.BOW_STBD, T.BOW_TIP];
+const TILE_COUNT = 16;
 const S = TILE; // 32
 
 const DECK_COLORS = ['#c3c9cd', '#cad0d4', '#d1d6d9', '#b9c0c5', '#dde1e3'];
@@ -139,6 +147,35 @@ function drawTiles(ctx: Ctx) {
   gradient(ctx, x, 13, S, 16, ['#86603a', '#7b5532', '#5f4125']);
   for (const vx of [10, 21]) px(ctx, '#523820', x + vx, 14, 1, 14);
   px(ctx, '#2e3f60', x, 29, S, 2);
+
+  // BENCH_FWD / BENCH_AFT: a booth bench seen from above, running across the boat (tiles stack
+  // into one long bench). Backrest on the outside, cushion toward the table.
+  const bench = (x: number, backLeft: boolean, seed: number) => {
+    carpet(ctx, x, seed);
+    const back = backLeft ? 3 : 21, cush = backLeft ? 11 : 6;
+    gradient(ctx, x + back, 0, 8, S, ['#3a6fb0', '#2e5f9e', '#264f86', '#1e3f6e'], 'h');
+    gradient(ctx, x + cush, 0, 15, S, ['#6aa2e0', '#4a86cf', '#3a73bb', '#2a5590'], 'h');
+    px(ctx, '#7fb2ea', x + (backLeft ? cush : cush + 14), 0, 1, S); // piping along the front edge
+    px(ctx, '#2a5590', x + cush, 0, 15, 1); // seam between cushions
+  };
+  bench(at(T.BENCH_FWD), true, 19);
+  bench(at(T.BENCH_AFT), false, 20);
+
+  // TABLE: a long wood table between two benches (tiles stack into one table).
+  x = at(T.TABLE);
+  carpet(ctx, x, 21);
+  gradient(ctx, x + 4, 0, 24, S, ['#e0b57d', '#d1a46b', '#c39558', '#a9793f'], 'h');
+  px(ctx, '#f0cf9f', x + 4, 0, 1, S);
+  px(ctx, '#7b5532', x + 27, 0, 1, S);
+
+  // BOW_PORT / BOW_STBD / BOW_TIP: deck cut along the hull's taper; the rest stays clear (sea).
+  const cut = (x: number, keep: (i: number, j: number) => boolean, seed: number) => {
+    deck(ctx, x, seed);
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) if (!keep(i, j)) ctx.clearRect(x + i, j, 1, 1);
+  };
+  cut(at(T.BOW_PORT), (i, j) => j >= i, 22);
+  cut(at(T.BOW_STBD), (i, j) => j <= S - 1 - i, 23);
+  cut(at(T.BOW_TIP), (i, j) => j >= i && j <= S - 1 - i, 24);
 }
 
 // ---------------------------------------------------------------------------

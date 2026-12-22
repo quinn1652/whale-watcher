@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH, PALETTE, TEXT, textPx } from '../config';
+import { touch } from './touch';
 
 /** A chunky SNES-style menu button (used on full-screen menus/overlays). */
 export function makeButton(
@@ -24,20 +25,38 @@ export function makeButton(
 /** Live toasts per scene, so new ones stack below the old ones instead of on top of them. */
 const liveToasts = new WeakMap<Phaser.Scene, Phaser.GameObjects.Text[]>();
 const TOAST_GAP = 6;
+/** Most messages on screen at once (phones have less room). A new one pushes out the oldest. */
+const MAX_TOASTS = { desktop: 3, touch: 2 };
 
 /**
  * A floating message that fades out (screen-space). It sits at `y`, or just below the lowest
  * toast still on screen, measured by real (wrapped) height, so messages never overlap.
+ *
+ * To keep the screen calm: the same message never shows twice at once, a `minor` one (flavor,
+ * nothing to act on) is skipped while anything else is showing, and only a few fit at a time.
+ * Returns null when skipped.
  */
-export function toast(scene: Phaser.Scene, message: string, y = 90) {
-  const live = (liveToasts.get(scene) ?? []).filter((t) => t.active);
+export function toast(scene: Phaser.Scene, message: string, y = 90, opts: { minor?: boolean } = {}) {
+  let live = (liveToasts.get(scene) ?? []).filter((t) => t.active);
+  if (live.some((t) => t.text === message) || (opts.minor && live.length > 0)) return null;
+  // Full: the oldest goes now, and the rest move up into its place.
+  const max = touch.enabled ? MAX_TOASTS.touch : MAX_TOASTS.desktop;
+  while (live.length >= max) {
+    const old = live.shift()!;
+    scene.tweens.killTweensOf(old);
+    old.destroy();
+  }
+  let below = -Infinity;
+  for (const o of live) {
+    o.setY(Math.round(Math.max(y - o.height / 2, below)));
+    below = o.y + o.height + TOAST_GAP;
+  }
   const t = scene.add
     .text(GAME_WIDTH / 2, 0, message, { ...TEXT.h2, fontSize: textPx(14), align: 'center', wordWrap: { width: 800 } })
     .setOrigin(0.5, 0)
     .setDepth(10000);
-  const below = live.reduce((m, o) => Math.max(m, o.y + o.height + TOAST_GAP), -Infinity);
   t.setY(Math.round(Math.max(y - t.height / 2, below)));
-  live.push(t);
+  live = [...live, t];
   liveToasts.set(scene, live);
   // Fade in place (no drifting up into the toast above).
   scene.tweens.add({

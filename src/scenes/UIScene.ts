@@ -260,9 +260,9 @@ export class UIScene extends Phaser.Scene {
 
 
   /** Toasts stack downward so simultaneous events don't overlap. */
-  toast(message: string) {
+  toast(message: string, minor = false) {
     // Below the HUD, and below the mini-game banner when it's up. Stacking is handled by toast().
-    toast(this, message, this.banner.visible ? 84 : 66);
+    toast(this, message, this.banner.visible ? 84 : 66, { minor });
   }
 
   /**

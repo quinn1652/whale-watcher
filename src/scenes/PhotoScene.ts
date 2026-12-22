@@ -11,6 +11,8 @@ import { canvasTexture } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
 import { toast } from '../ui/widgets';
 import type { ScriptedMove } from '../data/specialTrips';
+import { GAG, GAG_POINTS, SWIM_PHOTO, type ColinGag } from '../data/colin';
+import { RIDE_SEAT, colinTexture } from '../art/colinArt';
 
 /**
  * PHOTO-ID (overlay launched from the boat rail; the BoatScene is paused underneath).
@@ -95,6 +97,18 @@ interface PhotoWhale {
 
 type PreyKind = 'seal' | 'sealion' | 'porpoise';
 
+/** Colin in the water with the whales: waving, then riding a breach or standing on a spy-hop. */
+interface ColinActor {
+  gag: ColinGag;
+  img: Phaser.GameObjects.Image;
+  /** swim: treading water · wait: the whale is coming up under him · on: aboard · off: flying/hopping off */
+  state: 'swim' | 'wait' | 'on' | 'off';
+  x: number;
+  peaked: boolean;
+  gagTaken: boolean;
+  swimTaken: boolean;
+}
+
 interface Critter {
   kind: WildlifeKind;
   name: string;
@@ -124,12 +138,13 @@ export class PhotoScene extends Phaser.Scene {
   private preyKind: PreyKind | null = null;
   /** A hunt moment worth a photo right now (a tail slap, a launch), and its bonus. */
   private moment: { img: Phaser.GameObjects.Image; label: string; points: number; taken: boolean } | null = null;
+  private colin: ColinActor | null = null;
 
   constructor() {
     super(SCENES.Photo);
   }
 
-  create(data: { whaleId: string; script?: { moves?: ScriptedMove[]; hunt?: boolean }; prey?: string }) {
+  create(data: { whaleId: string; script?: { moves?: ScriptedMove[]; hunt?: boolean }; prey?: string; colin?: string }) {
     fitToDesign(this, { backdrop: PALETTE.seaDark });
     this.whale = getWhale(data.whaleId);
     this.scriptMoves = [...(data.script?.moves ?? [])];
@@ -157,6 +172,8 @@ export class PhotoScene extends Phaser.Scene {
 
     this.spawnGroup();
     this.startWildlife();
+    this.colin = null;
+    if (data.colin === 'ride' || data.colin === 'trainer') this.startColin(data.colin);
 
     // Viewfinder brackets: chunky pixel corners + red focus dot.
     const vf = this.add.graphics();
@@ -313,10 +330,12 @@ export class PhotoScene extends Phaser.Scene {
     else w.img.setTexture(w.side.key).setOrigin(w.side.originX, w.side.originY);
 
     if (mode === 'breach' || mode === 'lunge') this.bigSplash(w.x, w.water, w.scale, w.c);
-    if (mode === 'breach') toast(this, w === this.whales[0] || w.c > 0.5 ? 'BREACH!' : 'A breach out there!', 120);
-    if (mode === 'spyhop') toast(this, 'Spy-hop! Someone\'s checking us out.', 120);
+    // Only the subject's (or a near whale's) shows get a callout; the rest you just see.
+    const near = w === this.whales[0] || w.c > 0.5;
+    if (mode === 'breach' && near) toast(this, 'BREACH!', 120);
+    if (mode === 'spyhop' && near) toast(this, 'Spy-hop! Someone\'s checking us out.', 120);
     if (mode === 'lunge') {
-      toast(this, 'Lunge feeding!', 120);
+      if (near) toast(this, 'Lunge feeding!', 120);
       this.gullsDive(w.x, w.water, 4);
     }
   }
@@ -379,7 +398,7 @@ export class PhotoScene extends Phaser.Scene {
         if (!w.blown && l >= 0.25) {
           w.blown = true;
           this.blow(w.x + facing * 140 * w.scale, w.water, w.scale);
-          if (arch && (w === this.whales[0] || w.c > 0.5)) toast(this, 'Big arch… here comes the tail!', 120);
+          if (arch && (w === this.whales[0] || w.c > 0.5)) toast(this, 'Big arch… here comes the tail!', 120, { minor: true });
         }
         const baseY = w.water + (1 - w.e) * (finH + 8) - w.e * (this.backUp(w) + 6 * arch) * w.scale * S;
         w.img.setPosition(snap(w.x), snap(baseY));
@@ -422,6 +441,7 @@ export class PhotoScene extends Phaser.Scene {
         if (dive) this.surface(w, 'fluke'); // straight from the last roll into the fluke-up
       }
     }
+    this.updateColin(dt);
     const lead = this.whales[0];
     this.exposure = lead && (lead.mode === 'surface' || lead.mode === 'quick' || lead.mode === 'porpoise') ? lead.e : 0;
   }
@@ -451,6 +471,133 @@ export class PhotoScene extends Phaser.Scene {
     const s = this.add.image(snap(x), water + 4, key).setOrigin(0.5, 0.85).setScale(S).setDepth(c * 100 + 0.8);
     if (tint !== undefined) s.setTint(tint); // bloody spray
     this.tweens.add({ targets: s, y: s.y - 10 * scale, alpha: 0, delay: 350, duration: 900, onComplete: () => s.destroy() });
+  }
+
+  // -------------------------------------------------------------------------
+  // Colin (he jumped in at the boat; see BoatScene.colinDive)
+  // -------------------------------------------------------------------------
+
+  /** He treads water near the subject, waving, until it comes up right under him. */
+  private startColin(gag: ColinGag) {
+    const w = this.whales[0];
+    const x = Phaser.Math.Clamp(w.x + w.dir * 70, 120, GAME_WIDTH - 120);
+    const swim = [colinTexture(this, 'colin-swim-0'), colinTexture(this, 'colin-swim-1')];
+    const img = this.add.image(snap(x), w.water, swim[0]).setOrigin(0.5, 12.5 / 14).setScale(S).setDepth(w.c * 100 + 0.7);
+    this.colin = { gag, img, state: 'swim', x, peaked: false, gagTaken: false, swimTaken: false };
+    let f = 0;
+    this.time.addEvent({ delay: 350, loop: true, callback: () => this.colin?.state === 'swim' && img.setTexture(swim[++f % 2]) });
+    toast(this, 'Colin is in the water, waving at the boat. Of course he is.', 120, { minor: true });
+    this.time.delayedCall(6500, () => this.colinGag());
+  }
+
+  /** The subject surfaces under him: a breach (he rides it) or a spy-hop (he takes a bow). */
+  private colinGag() {
+    const c = this.colin, w = this.whales[0];
+    if (!c || this.finished || c.state !== 'swim') return;
+    if (SHOWS.has(w.mode)) {
+      this.time.delayedCall(400, () => this.colinGag());
+      return;
+    }
+    c.state = 'wait';
+    w.x = c.x;
+    this.surface(w, c.gag === 'ride' ? 'breach' : 'spyhop', true);
+    toast(this, GAG[c.gag].spot, 120);
+  }
+
+  private updateColin(dt: number) {
+    const c = this.colin;
+    if (!c) return;
+    const w = this.whales[0];
+    const mode = c.gag === 'ride' ? 'breach' : 'spyhop';
+    if (c.state === 'swim' || c.state === 'wait') {
+      c.x += w.dir * w.speed * dt;
+      c.img.setPosition(snap(c.x), w.water);
+      const t = (this.time.now - w.t0) / w.dur;
+      // Aboard as soon as the whale is up out of the water under him.
+      if (c.state === 'wait' && w.mode === mode && (c.gag === 'ride' ? t >= 0.12 : w.img.y < w.water - 8)) {
+        c.state = 'on';
+        c.img.setTexture(colinTexture(this, c.gag === 'ride' ? 'colin-ride' : 'colin-trainer'));
+        if (c.gag === 'ride') c.img.setOrigin(RIDE_SEAT.x, RIDE_SEAT.y);
+        else c.img.setOrigin(0.5, 1);
+      }
+      if (c.state !== 'on') return;
+    }
+    if (c.state !== 'on') return;
+    if (w.mode !== mode) return this.colinOff(w);
+    const t = (this.time.now - w.t0) / w.dur;
+    if (c.gag === 'ride') {
+      // His seat is on the back just ahead of the fin; he turns and tilts with the whale.
+      const tex = w.breachTex ?? w.side;
+      let sx = (tex.originX - tex.bodyOriginX) * tex.w - 0.6 * 33 * w.scale;
+      const sy = (tex.originY - tex.bodyOriginY) * tex.h + 1;
+      if (w.img.flipX) sx = -sx;
+      const a = Phaser.Math.DegToRad(w.img.angle);
+      const x = w.img.x + (sx * Math.cos(a) - sy * Math.sin(a)) * S;
+      const y = w.img.y + (sx * Math.sin(a) + sy * Math.cos(a)) * S;
+      c.img.setPosition(snap(x), snap(y)).setAngle(w.img.angle).setFlipX(w.img.flipX);
+      if (!c.peaked && t >= 0.4) {
+        c.peaked = true;
+        toast(this, GAG.ride.peak, 120, { minor: true });
+      }
+      if (t >= 0.8) this.colinOff(w);
+    } else {
+      // Standing on the tip of the whale's nose, arms up.
+      const nose = this.noseOf(w.up.key);
+      const nx = (nose.col - w.up.originX * w.up.w) * S * (w.img.flipX ? -1 : 1);
+      c.img.setPosition(snap(w.img.x + nx), snap(w.img.y + nose.row * S)).setAngle(0).setFlipX(false);
+      if (!c.peaked && t >= 0.32) {
+        c.peaked = true;
+        toast(this, GAG.trainer.peak, 120, { minor: true });
+      }
+      if (t >= 0.78) this.colinOff(w);
+    }
+  }
+
+  /** The tip of an upright whale's head: the middle of its topmost painted row (texture px). */
+  private noseOf(key: string) {
+    let nose = this.noses.get(key);
+    if (!nose) {
+      const src = this.textures.get(key).getSourceImage() as HTMLCanvasElement;
+      const data = src.getContext('2d')!.getImageData(0, 0, src.width, src.height).data;
+      nose = { col: src.width / 2, row: 0 };
+      for (let y = 0; y < src.height; y++) {
+        const cols: number[] = [];
+        for (let x = 0; x < src.width; x++) if (data[(y * src.width + x) * 4 + 3] > 0) cols.push(x);
+        if (cols.length) {
+          nose = { col: (cols[0] + cols[cols.length - 1] + 1) / 2, row: y + 1 };
+          break;
+        }
+      }
+      this.noses.set(key, nose);
+    }
+    return nose;
+  }
+  private noses = new Map<string, { col: number; row: number }>();
+
+  /** Thrown off the breach (a big spinning arc) or a neat little dive off the spy-hop. */
+  private colinOff(w: PhotoWhale) {
+    const c = this.colin!;
+    c.state = 'off';
+    const ride = c.gag === 'ride';
+    const x0 = c.img.x, y0 = c.img.y, a0 = c.img.angle;
+    const dx = w.dir * (ride ? 110 : 40), up = ride ? 110 : 40;
+    const arc = { t: 0 };
+    toast(this, GAG[c.gag].off, 120, { minor: true });
+    this.tweens.add({
+      targets: arc, t: 1, duration: ride ? 1300 : 700,
+      onUpdate: () => {
+        const t = arc.t;
+        const y = Phaser.Math.Linear(y0, w.water, t) - up * 4 * t * (1 - t);
+        c.img.setPosition(snap(x0 + dx * t), snap(y)).setAngle(a0 + w.dir * (ride ? 720 : 160) * t);
+      },
+      onComplete: () => {
+        c.x = x0 + dx;
+        c.state = 'swim';
+        c.img.setTexture(colinTexture(this, 'colin-swim-0')).setOrigin(0.5, 12.5 / 14).setAngle(0).setFlipX(false);
+        this.smallSplash(c.x, w.water);
+        this.bigSplash(c.x, w.water, 0.3, w.c);
+      },
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -548,14 +695,14 @@ export class PhotoScene extends Phaser.Scene {
       w.x = x - dir * (70 + i * 45);
       this.surface(w, 'quick', true);
     }));
-    if (sealion) this.time.delayedCall(2300, () => toast(this, 'The sea lion is fighting back!', 150));
+    if (sealion) this.time.delayedCall(2300, () => toast(this, 'The sea lion is fighting back!', 150, { minor: true }));
 
     // Tail slaps: they stun the prey (and keep the whales safe from bites).
     const slaps = sealion ? [3200, 4100, 5000] : [3200, 4200];
     slaps.forEach((t, i) => this.time.delayedCall(t, () => {
       head.img.setAlpha(0);
       this.tailSlap(x + Phaser.Math.Between(-20, 20), water, scale, c, dir, i > 0);
-      if (i === 0) toast(this, 'Tail slap!', 150);
+      if (i === 0) toast(this, 'Tail slap!', 150, { minor: true });
     }));
     // In between, the stunned prey flounders at the surface.
     this.time.delayedCall(slaps[0] + 600, () => head.img.active && head.img.setPosition(snap(x), water + 2).setAlpha(1));
@@ -664,7 +811,7 @@ export class PhotoScene extends Phaser.Scene {
       this.surface(w, 'quick', true);
     }));
     this.time.delayedCall(900, () => this.gullsDive(x, water, 6));
-    toast(this, '…and that\'s lunch. Nature is metal.', 150);
+    toast(this, '…and that\'s lunch. Nature is metal.', 150, { minor: true });
     GameState.log.push('Watched a Bigg\'s hunt');
   }
 
@@ -932,6 +1079,26 @@ export class PhotoScene extends Phaser.Scene {
         GameState.score += m.points;
         GameState.addHappiness(4);
         GameState.log.push(`Photographed a Bigg's hunt: ${m.label.split('!')[0].toLowerCase()}`);
+      }
+    }
+
+    // Colin in the frame: the big one is him on the whale.
+    const col = this.colin;
+    if (col && col.img.visible) {
+      const b = col.img.getBounds();
+      if (Math.abs(b.centerX - vx) < 110 && Math.abs(b.centerY - vy) < 80) {
+        if ((col.state === 'on' || col.state === 'off') && !col.gagTaken) {
+          col.gagTaken = true;
+          behavior = GAG[col.gag].photo;
+          GameState.score += GAG_POINTS;
+          GameState.addHappiness(5);
+          GameState.log.push(GAG[col.gag].log);
+        } else if (col.state === 'swim' && !col.swimTaken && !behavior) {
+          col.swimTaken = true;
+          behavior = SWIM_PHOTO.label;
+          GameState.score += SWIM_PHOTO.points;
+          GameState.log.push('Photographed Colin in the water');
+        }
       }
     }
 

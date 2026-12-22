@@ -34,6 +34,7 @@ const CHECKS = {
   mobile: checks.mobile,
   gift: checks.gift,
   characters: checks.characters,
+  colin: checks.colin,
 };
 
 const args = process.argv.slice(2);

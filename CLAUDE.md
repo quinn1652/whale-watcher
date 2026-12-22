@@ -16,6 +16,7 @@ npm run build       # type-check + production build (run before every commit)
 npm run verify      # headless-Chrome checks + screenshots in .shots/ (run it as its own command, see Workflow)
 npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idmarks | fincards | questions | minigames | sightings | newtrip | startup | touch | mobile
 PHONE=pixel-7 npm run verify -- mobile   # every screen on one emulated phone (default: all of them)
+npm run icon        # redraw the Home Screen / tab icon → public/*.png
 npm run map:data    # re-download OSM coastline → src/data/coastline.json (rarely needed)
 ```
 

@@ -8,6 +8,8 @@ import { routePosition } from '../data/geo';
 import { QUESTIONS, type AnswerKind, type PassengerQuestion } from '../data/questions';
 import { CAPTAIN_REPLIES, PUN_CHUCKLES, PUN_GROANS, PUNS, SAM_COMEBACKS } from '../data/puns';
 import { deck } from '../data/deck';
+import { BACK_ABOARD, COLIN_HATCH, DIVE_TOASTS, FIXES, FIX_HEAD_DIRTY, SNACKS, SNACK_EAT, SNACK_SHARE, WORK_NOISES, colinOff, type ColinFix, type ColinGag } from '../data/colin';
+import { colinTexture } from '../art/colinArt';
 import { GIFT_TRIP, SPECIAL_TRIPS, type SpecialTrip } from '../data/specialTrips';
 import { finishTrip, tripsDone } from '../state/save';
 import { SPECIES_LABEL, getWhale, pickEncounterWhale, type Species, type WhaleProfile } from '../data/whales';
@@ -35,6 +37,8 @@ const nextPun = deck(PUNS);
 const nextComeback = deck(SAM_COMEBACKS);
 const nextReply = deck(CAPTAIN_REPLIES);
 const nextQuestion = deck(QUESTIONS);
+const nextSnack = deck(SNACKS);
+const nextFix = deck(FIXES);
 
 const MS_PER_GAME_MINUTE = 500; // 240-min trip ≈ 2 real minutes. Tune for fun!
 /** Roll for a whale sighting this often (game minutes) while none are around. */
@@ -62,6 +66,19 @@ const GUEST_SPEED = 36 * K;
 const MAX_WANDERERS = 3;
 /** Chance a stroll turns into a seasick stroll (walking around a rocking boat is how it starts). */
 const STROLL_SICK_CHANCE = 0.15;
+/** Colin: how fast he strolls and how fast he runs for the rail, his first visit and the gap
+ *  between visits (game minutes), and the odds he jumps in at a random trip's encounter. */
+const COLIN_SPEED = 44 * K;
+const COLIN_RUN = 120 * K;
+const COLIN_FIRST_MIN: [number, number] = [15, 35];
+const COLIN_GAP_MIN: [number, number] = [60, 90];
+const COLIN_DIVE_CHANCE = 0.35;
+/** Colin walks through the wheelhouse too. */
+const COLIN_PASSABLE = '.cDhw';
+/** A snack gives Sam a sugar rush: this much faster for this long (ms). */
+const SUGAR_RUSH = 1.35;
+const SUGAR_MS = 25_000;
+const WET_TINT = 0xa8d4f0;
 const SICK_TINT = 0x9fd86b;
 const QUEASY_TINT = 0xd6efb4;
 
@@ -145,7 +162,7 @@ const MINI_GAMES: Record<MiniGameKind, MiniGameDef> = {
     banner: 'BLANKET RUN  🧺',
     name: 'BLANKET RUN',
     source: SPOTS.blanketBasket,
-    samStart: { x: SPOTS.blanketBasket.x - 1, y: SPOTS.blanketBasket.y }, samFacing: 'right',
+    samStart: SPOTS.station, samFacing: 'up',
     item: 'blanket', bubble: 'bubble-blanket', worn: 'blanket-worn', wornY: 15 * K,
     grab: 'Grab a blanket', give: 'Give blanket', thanks: '+1 cozy!',
     result: (n) => n === 0 ? 'Zero blankets. The guests will be telling this story for years.'
@@ -163,8 +180,8 @@ const MINI_GAMES: Record<MiniGameKind, MiniGameDef> = {
     noToast: 'Back to whale spotting. The guests squint at the horizon.',
     banner: 'BINOCULAR RUSH  🔭',
     name: 'BINOCULAR RUSH',
-    source: SPOTS.binocularReach,
-    samStart: SPOTS.binocularReach, samFacing: 'down',
+    source: SPOTS.binocularCrate,
+    samStart: SPOTS.station, samFacing: 'down',
     item: 'binos', bubble: 'bubble-binos', worn: 'binos-worn', wornY: 15 * K,
     grab: 'Grab binoculars', give: 'Give binoculars', thanks: '+1 eagle eyes!',
     result: (n) => n === 0 ? 'Zero binoculars. Everyone is squinting. Somebody is using a paper towel tube.'
@@ -224,6 +241,8 @@ export class BoatScene extends Phaser.Scene {
   private captain!: Phaser.GameObjects.Sprite;
   private messes: Phaser.GameObjects.Image[] = [];
   private headDirty = false;
+  /** Which head (SPOTS.toilets) needs scrubbing. */
+  private dirtyToilet = 0;
   private headGrime: Phaser.GameObjects.Image[] = [];
   private walkable: { x: number; y: number }[] = [];
   private current: Interactable | null = null;
@@ -257,8 +276,28 @@ export class BoatScene extends Phaser.Scene {
   /** Latched key presses (event-driven so even very quick taps register). */
   private pressed = { interact: false, cancel: false };
 
+  /** "I think I saw a splash!" hints given this trip. */
+  private splashHints = 0;
   private boatW = 0;
   private boatH = 0;
+  // Colin (see data/colin.ts). away: below deck · walking: following `colinPath` · busy: working,
+  // handing over a snack or jumping · swimming: in the water with the whales.
+  private colin!: Phaser.GameObjects.Sprite;
+  private colinMode: 'away' | 'walking' | 'busy' | 'swimming' = 'away';
+  private colinTile: TilePos = COLIN_HATCH;
+  private colinPath: { tile: TilePos; x: number; y: number }[] = [];
+  private colinSpeed = COLIN_SPEED;
+  private colinArrive: (() => void) | null = null;
+  /** Following Sam with a snack: re-plan when she moves. */
+  private colinChasing = false;
+  /** Game minute of his next visit. */
+  private colinNextAt = 0;
+  /** What he'll do in the photos while he's in the water (or about to be). */
+  private colinGag: ColinGag | null = null;
+  private colinDove = false;
+  private colinSwimmer: Phaser.GameObjects.Image | null = null;
+  /** Sam's sugar rush ends at this time (scene ms). */
+  private sugarUntil = 0;
   /** Unrounded sea scroll; the tileSprite gets whole-texel offsets so it doesn't shimmer. */
   private seaOffset = 0;
 
@@ -281,12 +320,24 @@ export class BoatScene extends Phaser.Scene {
     this.miniGame = null;
     this.miniGamesLeft = Phaser.Utils.Array.Shuffle<MiniGameKind>(['blankets', 'binoculars']);
     this.quietSince = 0;
+    this.splashHints = 0;
     this.seaSpeed = CRUISE_SPEED;
     this.seaOffset = 0;
     this.facing = 'down';
     this.current = null;
     this.holdMs = 0;
     this.cameraOpen = false;
+    this.colinMode = 'away';
+    this.colinTile = COLIN_HATCH;
+    this.colinPath = [];
+    this.colinArrive = null;
+    this.colinChasing = false;
+    this.colinNextAt = Phaser.Math.Between(...COLIN_FIRST_MIN);
+    this.colinGag = null;
+    this.colinDove = false;
+    this.colinVisited = false;
+    this.colinSwimmer = null;
+    this.sugarUntil = 0;
 
     const data = layoutToTileData();
     this.boatW = data[0].length * TILE;
@@ -294,9 +345,7 @@ export class BoatScene extends Phaser.Scene {
 
     // Sea (huge, behind everything) + hull
     this.sea = this.add.tileSprite(-1200, -900, this.boatW + 2400, this.boatH + 1800, 'sea').setOrigin(0).setDepth(-100);
-    const hull = this.add.graphics().setDepth(-10);
-    hull.fillStyle(0xf4f6f7, 1).fillRoundedRect(TILE * 2 - 4 * K, -4 * K, this.boatW - TILE * 4 + 8 * K, this.boatH + 8 * K, 10 * K);
-    hull.fillStyle(0x1d4e7a, 1).fillRect(TILE * 2 - 4 * K, this.boatH + K, this.boatW - TILE * 4 + 8 * K, 3 * K);
+    this.drawHull();
     this.time.addEvent({ delay: 90, loop: true, callback: () => this.spawnWake() });
 
     // Tilemap from the ASCII layout
@@ -309,8 +358,9 @@ export class BoatScene extends Phaser.Scene {
 
     // Props
     this.add.image(tileX(SPOTS.binoculars.x), tileY(SPOTS.binoculars.y), 'binoculars').setOrigin(0.5, 1).setDepth(tileY(SPOTS.binoculars.y));
-    this.add.image(tileX(SPOTS.toilet.x), tileY(SPOTS.toilet.y) - 2 * K, 'toilet').setOrigin(0.5, 1).setDepth(tileY(SPOTS.toilet.y));
-    this.add.image(tileX(SPOTS.blanketBasket.x), tileY(SPOTS.blanketBasket.y), 'basket').setOrigin(0.5, 1).setDepth(tileY(SPOTS.blanketBasket.y));
+    for (const t of SPOTS.toilets) this.add.image(tileX(t.x), tileY(t.y) - 2 * K, 'toilet').setOrigin(0.5, 1).setDepth(tileY(t.y));
+    // On the naturalist counter: the blanket basket on the C's top arm, the binocular crate on the bottom one.
+    this.add.image(tileX(SPOTS.blanketBasket.x), tileY(SPOTS.blanketBasket.y) - 6 * K, 'basket').setOrigin(0.5, 1).setDepth(tileY(SPOTS.blanketBasket.y) + 1);
     // On the counter top (the counter tile's face is the lower part of the tile).
     this.add.image(tileX(SPOTS.binocularCrate.x), tileY(SPOTS.binocularCrate.y) - 6 * K, 'binos-crate').setOrigin(0.5, 1).setDepth(tileY(SPOTS.binocularCrate.y) + 1);
 
@@ -318,6 +368,9 @@ export class BoatScene extends Phaser.Scene {
     this.captain = this.add.sprite(tileX(SPOTS.captain.x), tileY(SPOTS.captain.y), 'captain', 'side0').setOrigin(0.5, 1);
     this.captain.setDepth(this.captain.y);
     this.spawnGuests();
+    // Colin lives below deck and comes up through the engine-room hatch.
+    this.add.image(tileX(COLIN_HATCH.x), tileY(COLIN_HATCH.y) - 4 * K, colinTexture(this, 'hatch')).setScale(K).setOrigin(0.5, 1).setDepth(-4);
+    this.colin = this.add.sprite(tileX(COLIN_HATCH.x), tileY(COLIN_HATCH.y), 'colin', 'down0').setOrigin(0.5, 1).setVisible(false);
 
     this.sam = this.physics.add.sprite(tileX(SPOTS.samStart.x), tileY(SPOTS.samStart.y), 'sam', 'down0').setOrigin(0.5, 1);
     this.sam.body!.setSize(10 * K, 6 * K).setOffset(3 * K, 18 * K);
@@ -366,6 +419,42 @@ export class BoatScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.RESUME, onResume));
   }
 
+  /**
+   * The hull under the deck tiles (white, with the blue waterline stripe on the near side), tapering
+   * to a point at the bow, and the bow railing along the taper (the straight railing is tiles).
+   */
+  private drawHull() {
+    const bow = (BOAT_LAYOUT[0].indexOf('\\')) * TILE; // where the taper starts
+    const tipY = this.boatH / 2;
+    const top = -4 * K, bottom = this.boatH + 4 * K, stern = TILE * 2 - 4 * K;
+    const v = (x: number, y: number) => new Phaser.Math.Vector2(x, y);
+    const hull = this.add.graphics().setDepth(-10);
+    hull.fillStyle(0xf4f6f7, 1).fillPoints([
+      v(stern, top + 10 * K), v(stern + 10 * K, top), v(bow + 2 * K, top),
+      v(bow + tipY + 14 * K, tipY), v(bow + 2 * K, bottom), v(stern + 10 * K, bottom), v(stern, bottom - 10 * K),
+    ], true);
+    hull.lineStyle(3 * K, 0x1d4e7a, 1).strokePoints([
+      v(stern + 6 * K, bottom - 1.5 * K), v(bow + 2 * K, bottom - 1.5 * K), v(bow + tipY + 12 * K, tipY + 2 * K),
+    ]);
+
+    // Bow railing, matching the rail tiles: the top rail 4 px down its tile row, posts below it,
+    // a shadow on the deck. From the end of the straight rails to the point.
+    const rail = this.add.graphics().setDepth(-4);
+    const railY = 4 * K;
+    const tip = { x: bow + tipY - railY - 2 * K, y: tipY - 2 * K };
+    for (const end of [v(bow, railY), v(bow, (BOAT_LAYOUT.length - 1) * TILE + railY)]) {
+      const len = Math.hypot(tip.x - end.x, tip.y - end.y);
+      const ux = (tip.x - end.x) / len, uy = (tip.y - end.y) / len;
+      rail.lineStyle(3 * K, 0x9aa3a9, 0.5).lineBetween(end.x, end.y + 10 * K, tip.x, tip.y + 10 * K);
+      for (let d = 6 * K; d < len - 4 * K; d += 11 * K) {
+        rail.fillStyle(0x9aa4ab, 1).fillRect(Math.round(end.x + ux * d - K), Math.round(end.y + uy * d + 2 * K), 3 * K, 7 * K);
+        rail.fillStyle(0xeef1f3, 1).fillRect(Math.round(end.x + ux * d - K), Math.round(end.y + uy * d + 2 * K), K, 7 * K);
+      }
+      rail.lineStyle(4 * K, 0xb4bec4, 1).lineBetween(end.x, end.y + K, tip.x, tip.y + K);
+      rail.lineStyle(3 * K, 0xffffff, 1).lineBetween(end.x, end.y, tip.x, tip.y);
+    }
+  }
+
   /** Keep Sam centered (skipped while the binoculars pan the camera). */
   private syncCamera() {
     if (!this.binoculars) this.cameras.main.centerOn(this.sam.x, this.sam.y - CHAR_H / 2);
@@ -398,9 +487,13 @@ export class BoatScene extends Phaser.Scene {
 
     // Encounter whales drift alongside
     this.encounter?.sprites.forEach((s) => (s.x += (this.seaSpeed < 20 * K ? 4 * K : -30 * K) * dt));
+    if (this.colinSwimmer) this.colinSwimmer.x += (this.seaSpeed < 20 * K ? 4 * K : -30 * K) * dt;
 
     // Guests keep milling about while Sam scans with the binoculars, but not during dialog.
-    if (this.ui.ready && !this.ui.busy && !this.ending) this.updateGuests(dt);
+    if (this.ui.ready && !this.ui.busy && !this.ending) {
+      this.updateGuests(dt);
+      this.updateColin(dt);
+    }
     this.updateMiniGame();
 
     const frozen = !this.ui.ready || this.ui.busy || this.binoculars || this.ending;
@@ -431,7 +524,7 @@ export class BoatScene extends Phaser.Scene {
     const up = this.cursors.up.isDown || this.keys.W.isDown;
     const down = this.cursors.down.isDown || this.keys.S.isDown;
     const v = new Phaser.Math.Vector2((right ? 1 : 0) - (left ? 1 : 0), (down ? 1 : 0) - (up ? 1 : 0));
-    const speed = this.miniGame ? WALK_SPEED * MINI_HUSTLE : WALK_SPEED;
+    const speed = WALK_SPEED * (this.miniGame ? MINI_HUSTLE : 1) * (this.time.now < this.sugarUntil ? SUGAR_RUSH : 1);
     if (v.lengthSq() > 0) v.normalize().scale(speed);
     else {
       // Touch joystick: a small dead zone, then speed grows with the push, never past the keyboard's.
@@ -491,7 +584,8 @@ export class BoatScene extends Phaser.Scene {
     list.push({ label: 'Chat with Tyson', x: this.captain.x, y: this.captain.y, action: () => this.captainPun(false) });
 
     if (this.headDirty) {
-      list.push({ label: 'Scrub the head', x: tileX(SPOTS.toilet.x), y: tileY(SPOTS.toilet.y), holdMs: 2000, action: () => this.cleanHead() });
+      const t = SPOTS.toilets[this.dirtyToilet];
+      list.push({ label: 'Scrub the head', x: tileX(t.x), y: tileY(t.y), holdMs: 2000, action: () => this.cleanHead() });
     }
     for (const m of this.messes) {
       list.push({ label: 'Mop up', x: m.x, y: m.y, holdMs: 1500, action: () => this.cleanMess(m) });
@@ -564,7 +658,8 @@ export class BoatScene extends Phaser.Scene {
       if (species) {
         this.whalesOut = { species, expiresAt: GameState.minutes + WHALES_OUT_MIN };
         // A guest notices something — a hint to go to the binoculars.
-        this.time.delayedCall(1000, () => this.whalesOut && !this.miniGame && this.ui.toast('A guest shouts: "I think I saw a splash!"'));
+        // A hint for the first couple of sightings; after that Sam knows to scan on her own.
+        if (this.splashHints++ < 2) this.time.delayedCall(1000, () => this.whalesOut && !this.miniGame && this.ui.toast('A guest shouts: "I think I saw a splash!"'));
       }
     }
 
@@ -583,6 +678,7 @@ export class BoatScene extends Phaser.Scene {
   }
 
   private randomEvent() {
+    if (this.colinDue()) return this.colinVisit();
     const roll = Math.random();
     if (roll < 0.3) this.guestGetsSeasick();
     else if (roll < 0.5) this.dirtyHead();
@@ -600,11 +696,14 @@ export class BoatScene extends Phaser.Scene {
       sprite.setDepth(sprite.y);
       this.guests.push({ sprite, home: { tile, x, y, frame, flip }, mode: 'home', tile, path: [], leg: 'out', gear: {} });
     };
-    // Seated guests on random bench seats
-    const seats = Phaser.Utils.Array.Shuffle(findTiles('s')).slice(0, 12);
-    seats.forEach((s, i) => add(`guest${i % GUEST_COUNT}`, s, tileX(s.x), tileY(s.y) - 2 * K, 'down0', false));
+    // Seated guests in the window booths, facing their table (side frames face right: flip to face the stern).
+    const seats = Phaser.Utils.Array.Shuffle([...findTiles('r'), ...findTiles('l')]).slice(0, 9);
+    seats.forEach((s, i) => add(`guest${i % GUEST_COUNT}`, s, tileX(s.x), tileY(s.y) - 2 * K, 'side0', layoutAt(s.x, s.y) === 'l'));
+    // A few more standing at the long middle tables (the carpet beside a table, not in an aisle).
+    const standing = Phaser.Utils.Array.Shuffle(findTiles('c').filter((t) => layoutAt(t.x + 1, t.y) === 't' || layoutAt(t.x - 1, t.y) === 't')).slice(0, 3);
+    standing.forEach((t, i) => add(`guest${(i + 9) % GUEST_COUNT}`, t, tileX(t.x), tileY(t.y), 'side0', layoutAt(t.x - 1, t.y) === 't'));
     // A few guests at the rails, looking out to sea
-    const railSpots = [{ x: 12, y: 1, f: 'up0' }, { x: 20, y: 11, f: 'down0' }, { x: 35, y: 2, f: 'up0' }, { x: 4, y: 6, f: 'side0' }];
+    const railSpots = [{ x: 12, y: 1, f: 'up0' }, { x: 20, y: 11, f: 'down0' }, { x: 35, y: 1, f: 'up0' }, { x: 3, y: 3, f: 'side0' }];
     railSpots.forEach((r, i) => add(`guest${(i + 5) % GUEST_COUNT}`, r, tileX(r.x), tileY(r.y), r.f, r.f === 'side0'));
   }
 
@@ -621,11 +720,15 @@ export class BoatScene extends Phaser.Scene {
       if (layoutAt(x - 1, y) === '#') return [{ tile: { x, y }, frame: 'side', flip: true, kind: 'rail' }];
       return [];
     }));
-    const snacks = findTiles('c')
-      .filter((t) => layoutAt(t.x, t.y - 1) === 'k')
-      .map((tile) => ({ tile, frame: 'up' as const, flip: false, kind: 'snacks' as const }));
+    // Around the naturalist counter (outside the C: inside is Sam's spot), facing it.
+    const inStation = (t: TilePos) => t.y === SPOTS.station.y && t.x <= SPOTS.station.x && t.x >= SPOTS.station.x - 1;
+    const snacks = findTiles('c').filter((t) => !inStation(t)).flatMap((tile): Dest[] => {
+      const face = ([[0, -1, 'up', false], [0, 1, 'down', false], [1, 0, 'side', false], [-1, 0, 'side', true]] as const)
+        .find(([dx, dy]) => layoutAt(tile.x + dx, tile.y + dy) === 'n');
+      return face ? [{ tile, frame: face[2], flip: face[3], kind: 'snacks' }] : [];
+    });
     const head = findTiles('h')
-      .filter((t) => t.x !== SPOTS.toilet.x || t.y !== SPOTS.toilet.y)
+      .filter((t) => !SPOTS.toilets.some((o) => o.x === t.x && o.y === t.y))
       .map((tile) => ({ tile, frame: 'up' as const, flip: false, kind: 'head' as const }));
     return { rail, snacks, head };
   }
@@ -787,8 +890,7 @@ export class BoatScene extends Phaser.Scene {
 
   /** Random event: a guest goes green and heads for the rail. */
   private guestGetsSeasick() {
-    if (this.startStroll(true)) this.ui.toast('😵 A guest is looking a little green...');
-    else this.spawnPuke();
+    if (!this.startStroll(true)) this.spawnPuke();
   }
 
   private guestAsks() {
@@ -853,15 +955,18 @@ export class BoatScene extends Phaser.Scene {
     GameState.score += 20;
     GameState.addHappiness(4);
     GameState.log.push('Mopped up after a seasick guest');
-    this.ui.toast('All clean! ✨');
   }
 
   private dirtyHead() {
     if (this.headDirty) return;
     this.headDirty = true;
+    // One of the two heads; the grime is on its floor around the toilet.
+    this.dirtyToilet = Phaser.Math.Between(0, SPOTS.toilets.length - 1);
+    const t = SPOTS.toilets[this.dirtyToilet];
+    const floorY = tileY(t.y === SPOTS.toilets[0].y ? t.y : t.y - 1);
     for (let i = 0; i < 3; i++) {
       this.headGrime.push(
-        this.add.image(tileX(7) + Phaser.Math.Between(-4 * K, 20 * K), tileY(3) + Phaser.Math.Between(0, 12 * K), 'grime').setDepth(tileY(3) - 10 * K),
+        this.add.image(tileX(t.x - 1) + Phaser.Math.Between(-4 * K, 20 * K), floorY + Phaser.Math.Between(0, 12 * K), 'grime').setDepth(floorY - 10 * K),
       );
     }
     this.ui.toast('🚽 A guest reports the head is "not great."');
@@ -873,7 +978,7 @@ export class BoatScene extends Phaser.Scene {
     this.headGrime = [];
     GameState.score += 30;
     GameState.log.push('Scrubbed the head');
-    this.ui.toast('The head sparkles. Nobody will ever thank you.');
+    this.ui.toast('The head sparkles. Nobody will ever thank you.', true);
   }
 
   private async captainPun(onPA: boolean) {
@@ -897,6 +1002,310 @@ export class BoatScene extends Phaser.Scene {
         { speaker: 'TYSON', text: star ? `${nextReply()}\n\n⭐ sass star!` : nextReply(), starBurst: star },
       ]);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Colin: snacks, "repairs", and swimming with the whales (data/colin.ts)
+  // -------------------------------------------------------------------------
+
+  private colinDue() {
+    return !colinOff() && this.colinMode === 'away' && !this.colinGag && !this.encounter && GameState.minutes >= this.colinNextAt;
+  }
+
+  /** A visit from below deck: a snack for Sam or a repair job. Dev console: `b.colinVisit('snack')`. */
+  colinVisit(kind?: 'snack' | 'fix') {
+    if (this.colinMode !== 'away' || this.colinGag) return;
+    const first = tripsDone() === 0 && !this.colinVisited;
+    this.colinVisited = true;
+    this.colinNextAt = GameState.minutes + Phaser.Math.Between(...COLIN_GAP_MIN);
+    // The very first time she meets him, he brings food. After that, a coin flip.
+    kind ??= first ? 'snack' : this.headDirty && Math.random() < 0.5 ? 'fix' : Math.random() < 0.5 ? 'snack' : 'fix';
+    if (kind === 'snack') this.colinSnack();
+    else this.colinFix();
+  }
+
+  /** Up through the hatch. Returns a token: callbacks from an older visit check it and bow out. */
+  private colinAppear(wet = false): number {
+    this.tweens.killTweensOf(this.colin);
+    const x = tileX(COLIN_HATCH.x), y = tileY(COLIN_HATCH.y);
+    this.colinTile = { ...COLIN_HATCH };
+    this.colinPath = [];
+    this.colinArrive = null;
+    this.colinChasing = false;
+    this.colinMode = 'busy';
+    this.colin.setPosition(x, y + 8 * K).setAlpha(0).setAngle(0).setVisible(true).setFrame('down0').setFlipX(false).setDepth(y);
+    if (wet) this.colin.setTint(WET_TINT);
+    else this.colin.clearTint();
+    this.tweens.add({ targets: this.colin, y, alpha: 1, duration: 450, ease: 'Quad.easeOut' });
+    return ++this.colinJob;
+  }
+  private colinJob = 0;
+  private colinVisited = false;
+
+  /** Back down the hatch. */
+  private colinVanish() {
+    this.colinMode = 'busy';
+    this.colin.anims.stop();
+    this.colin.setFrame('down0');
+    this.tweens.add({
+      targets: this.colin, y: this.colin.y + 8 * K, alpha: 0, duration: 400,
+      onComplete: () => {
+        this.colin.setVisible(false).clearTint();
+        this.colinMode = 'away';
+      },
+    });
+  }
+
+  private colinGoHome() {
+    if (!this.colinWalk(COLIN_HATCH, COLIN_SPEED, () => this.colinVanish())) this.colinVanish();
+  }
+
+  private samTile(): TilePos {
+    return { x: Math.floor(this.sam.x / TILE), y: Math.floor((this.sam.y - 1) / TILE) };
+  }
+
+  private colinWalk(to: TilePos, speed: number, then: () => void): boolean {
+    const tiles = findPath(this.colinTile, to, COLIN_PASSABLE);
+    if (!tiles) return false;
+    this.colinPath = tiles.slice(1).map((tile) => ({ tile, x: tileX(tile.x), y: tileY(tile.y) }));
+    this.colinSpeed = speed;
+    this.colinArrive = then;
+    this.colinMode = 'walking';
+    return true;
+  }
+
+  private updateColin(dt: number) {
+    if (this.colinMode !== 'walking') return;
+    const c = this.colin;
+    // Bringing Sam a snack: close enough to hand it over?
+    const reached = this.colinChasing && Phaser.Math.Distance.Between(c.x, c.y, this.sam.x, this.sam.y) < 22 * K;
+    const next = reached ? undefined : this.colinPath[0];
+    if (!next) {
+      c.anims.stop();
+      this.colinMode = 'busy';
+      const then = this.colinArrive;
+      this.colinArrive = null;
+      then?.();
+      return;
+    }
+    const dx = next.x - c.x, dy = next.y - c.y;
+    const dist = Math.hypot(dx, dy);
+    const step = this.colinSpeed * dt;
+    if (dist <= step) {
+      c.setPosition(next.x, next.y);
+      this.colinTile = next.tile;
+      this.colinPath.shift();
+      // Sam keeps moving: aim for where she is now.
+      if (this.colinChasing) {
+        const tiles = findPath(this.colinTile, this.samTile(), COLIN_PASSABLE);
+        if (tiles && tiles.length > 1) this.colinPath = tiles.slice(1).map((tile) => ({ tile, x: tileX(tile.x), y: tileY(tile.y) }));
+      }
+    } else {
+      c.x += (dx / dist) * step;
+      c.y += (dy / dist) * step;
+      const dir = Math.abs(dx) > Math.abs(dy) ? 'side' : dy < 0 ? 'up' : 'down';
+      c.setFlipX(dir === 'side' && dx < 0);
+      c.anims.play(`colin-walk-${dir}`, true);
+      c.anims.timeScale = this.colinSpeed > COLIN_SPEED * 1.5 ? 2 : 1;
+    }
+    c.setDepth(c.y);
+  }
+
+  private faceSam() {
+    const dx = this.sam.x - this.colin.x, dy = this.sam.y - this.colin.y;
+    if (Math.abs(dx) > Math.abs(dy)) this.colin.setFrame('side0').setFlipX(dx < 0);
+    else this.colin.setFrame(dy < 0 ? 'up0' : 'down0').setFlipX(false);
+  }
+
+  private colinSnack() {
+    const snack = nextSnack();
+    const job = this.colinAppear();
+    this.time.delayedCall(500, () => {
+      if (job !== this.colinJob) return;
+      this.colinChasing = true;
+      if (!this.colinWalk(this.samTile(), COLIN_SPEED * 1.3, () => this.colinHandOver(job, snack))) this.colinHandOver(job, snack);
+    });
+  }
+
+  private async colinHandOver(job: number, snack: { emoji: string; line: string }, waited = 0) {
+    if (job !== this.colinJob) return;
+    this.colinChasing = false;
+    // Sam is in the middle of something: he hovers, then gives up and leaves it at the snack bar.
+    if (this.ui.busy || this.binoculars || this.miniGame || this.cameraOpen || this.ending || this.encounter) {
+      if (waited > 12_000) {
+        this.ui.toast('Colin left a snack for you at the snack bar. A guest ate it.');
+        return this.colinGoHome();
+      }
+      this.time.delayedCall(500, () => this.colinHandOver(job, snack, waited + 500));
+      return;
+    }
+    // She walked off: catch up.
+    if (Phaser.Math.Distance.Between(this.colin.x, this.colin.y, this.sam.x, this.sam.y) > 40 * K) {
+      this.colinChasing = true;
+      if (this.colinWalk(this.samTile(), COLIN_SPEED * 1.3, () => this.colinHandOver(job, snack, waited))) return;
+    }
+    this.faceSam();
+    // Held out to her at arm's length, halfway between them.
+    const hx = (this.colin.x + this.sam.x) / 2, hy = Math.min(this.colin.y, this.sam.y) - 16 * K;
+    const treat = this.add.image(Math.round(hx), Math.round(hy), colinTexture(this, 'pastry')).setScale(K).setOrigin(0.5, 1).setDepth(9999);
+    this.tweens.add({ targets: treat, y: treat.y - 2 * K, yoyo: true, repeat: -1, duration: 350 });
+    const pick = await this.ui.dialog([{ speaker: 'COLIN', text: snack.line }], [Phaser.Utils.Array.GetRandom(SNACK_EAT), SNACK_SHARE]);
+    treat.destroy();
+    if (pick === 0) {
+      this.sugarUntil = this.time.now + SUGAR_MS;
+      GameState.score += 10;
+      this.floatText(this.sam.x, this.sam.y - CHAR_H - 4 * K, `${snack.emoji} SUGAR RUSH!`, '#f2b134');
+    } else if (pick === 1) {
+      GameState.score += 10;
+      GameState.addHappiness(8);
+      this.ui.toast('The guests are charmed. One asks if Colin does birthdays.');
+    }
+    GameState.log.push('Colin brought a snack 🥐');
+    if (job === this.colinJob) this.colinGoHome();
+  }
+
+  private colinFix() {
+    const head = FIXES.find((f) => f.effect === 'head')!;
+    let fix = this.headDirty && Math.random() < 0.6 ? head : nextFix();
+    // The heads mirror each other: for the starboard one, stand on its other side.
+    if (fix === head && this.headDirty && this.dirtyToilet === 1) {
+      const t = SPOTS.toilets[1];
+      fix = { ...head, stand: { x: t.x, y: t.y - 1 }, face: 'down' };
+    }
+    const job = this.colinAppear();
+    this.time.delayedCall(500, () => {
+      if (job === this.colinJob && !this.colinWalk(fix.stand, COLIN_SPEED, () => this.colinWork(job, fix))) this.colinGoHome();
+    });
+  }
+
+  /** Clank, bonk, whistle. Then a report on what he did, which is usually not what anyone wanted. */
+  private colinWork(job: number, fix: ColinFix) {
+    const c = this.colin;
+    c.anims.stop();
+    c.setFrame(`${fix.face === 'left' || fix.face === 'right' ? 'side' : fix.face}0`).setFlipX(fix.face === 'left');
+    const x0 = c.x;
+    const jiggle = this.tweens.add({ targets: c, x: x0 + K, duration: 70, yoyo: true, repeat: -1, repeatDelay: 240 });
+    const tx = x0 + { left: -10, right: 10, up: 0, down: 0 }[fix.face] * K;
+    const ty = c.y + { left: -12, right: -12, up: -20, down: 2 }[fix.face] * K;
+    const noises = this.time.addEvent({
+      delay: 700, repeat: 4, callback: () => {
+        this.floatText(x0 + Phaser.Math.Between(-6, 6) * K, c.y - CHAR_H - 2 * K, Phaser.Utils.Array.GetRandom(WORK_NOISES), '#f2b134');
+        for (let i = 0; i < 4; i++) {
+          const s = this.add.rectangle(tx, ty, K, K, 0xffe27a).setDepth(9998);
+          this.tweens.add({ targets: s, x: tx + Phaser.Math.Between(-8, 8) * K, y: ty - Phaser.Math.Between(2, 9) * K, alpha: 0, duration: 350, onComplete: () => s.destroy() });
+        }
+      },
+    });
+    this.time.delayedCall(3600, () => {
+      jiggle.stop();
+      noises.remove();
+      if (job !== this.colinJob) return;
+      c.setX(x0);
+      if (fix.effect === 'head' && this.headDirty) {
+        this.headDirty = false;
+        this.headGrime.forEach((g) => g.destroy());
+        this.headGrime = [];
+        this.ui.toast(FIX_HEAD_DIRTY);
+      } else this.ui.toast(fix.done);
+      if (fix.effect === 'captain') GameState.addMorale(-3);
+      if (fix.effect === 'guests') GameState.addHappiness(4);
+      GameState.log.push('Colin fixed something 🔧');
+      this.colinGoHome();
+    });
+  }
+
+  /** Does Colin jump in with these whales? Curated trips say so; otherwise now and then. */
+  private colinDiveGag(whale?: WhaleProfile): ColinGag | null {
+    if (!whale || colinOff() || this.colinDove) return null;
+    const s = this.script;
+    if (s?.colin && whale.id === getWhale(s.whaleId).id) return s.colin;
+    if (tripsDone() < SPECIAL_TRIPS.length || GameState.minutes < 20 || Math.random() >= COLIN_DIVE_CHANCE) return null;
+    // Humpbacks hardly ever spy-hop: he rides those.
+    return whale.features.fluke || Math.random() < 0.5 ? 'ride' : 'trainer';
+  }
+
+  /** Out of the hatch, a sprint across the deck, and over the rail. Dev console: `b.colinDive('ride')`. */
+  colinDive(gag: ColinGag) {
+    const e = this.encounter;
+    if (!e || this.colinDove) return;
+    this.colinDove = true;
+    this.colinGag = gag;
+    const job = this.colinAppear();
+    const row = e.side === 'port' ? 1 : BOAT_LAYOUT.length - 2;
+    const lead = e.sprites[0];
+    const x = Phaser.Math.Clamp(Math.round((lead?.x ?? this.sam.x) / TILE) - 2, 4, BOAT_LAYOUT[0].length - 6);
+    this.time.delayedCall(450, () => {
+      if (job !== this.colinJob) return;
+      if (!this.colinWalk({ x, y: row }, COLIN_RUN, () => this.colinJump(job))) this.colinSplashdown();
+    });
+  }
+
+  private colinJump(job: number) {
+    const e = this.encounter;
+    if (job !== this.colinJob || this.colinMode === 'swimming') return;
+    if (!e) return this.colinGoHome();
+    const port = e.side === 'port';
+    const c = this.colin;
+    c.setFrame(port ? 'up0' : 'down0').setDepth(9000);
+    const x0 = c.x, y0 = c.y;
+    const y1 = port ? -14 * K : this.boatH + 30 * K;
+    this.floatText(x0, y0 - CHAR_H - 4 * K, 'CANNONBALL!', '#ffffff');
+    const arc = { t: 0 };
+    this.tweens.add({
+      targets: arc, t: 1, duration: 700, delay: 150,
+      onUpdate: () => c.setPosition(x0, Phaser.Math.Linear(y0, y1, arc.t) - Math.sin(Math.PI * arc.t) * 22 * K).setAngle(arc.t * 360),
+      onComplete: () => job === this.colinJob && this.colinSplashdown(),
+    });
+  }
+
+  /** In the water, waving at the boat, until the whales move on. */
+  private colinSplashdown() {
+    const e = this.encounter;
+    this.tweens.killTweensOf(this.colin);
+    this.colin.setVisible(false).setAngle(0).anims.stop();
+    this.colinMode = 'swimming';
+    this.colinPath = [];
+    this.colinArrive = null;
+    this.colinChasing = false;
+    ++this.colinJob;
+    if (!e) return;
+    const port = e.side === 'port';
+    const x = this.colin.x, y = port ? -16 * K : this.boatH + 32 * K;
+    this.splashAt(x, y);
+    const swimmer = this.add.image(x, y, colinTexture(this, 'colin-swim-0')).setOrigin(0.5, 1).setDepth(-35);
+    this.colinSwimmer = swimmer;
+    const frames = [colinTexture(this, 'colin-swim-0'), colinTexture(this, 'colin-swim-1')];
+    let f = 0;
+    const wave = this.time.addEvent({ delay: 350, loop: true, callback: () => (swimmer.active ? swimmer.setTexture(frames[++f % 2]) : wave.remove()) });
+    this.tweens.add({ targets: swimmer, y: y - K, yoyo: true, repeat: -1, duration: 600 });
+    DIVE_TOASTS.forEach((t, i) => this.time.delayedCall(i * 1200, () => this.ui.toast(t, i > 0)));
+    this.guests.filter((g) => g.mode === 'home' || g.mode === 'lingering').forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 3 * K, yoyo: true, duration: 120, repeat: 2 }));
+    GameState.addHappiness(5);
+    GameState.log.push('Colin went swimming with the whales 🏊');
+  }
+
+  /** The whales leave; a while later Colin squelches back up through the hatch. */
+  private colinLeavesWater() {
+    this.colinGag = null;
+    const sw = this.colinSwimmer;
+    this.colinSwimmer = null;
+    if (sw) {
+      this.tweens.killTweensOf(sw);
+      this.tweens.add({ targets: sw, alpha: 0, duration: 1500, onComplete: () => sw.destroy() });
+    }
+    this.colinMode = 'busy';
+    this.time.delayedCall(6000, () => {
+      if (this.ending) return;
+      const job = this.colinAppear(true);
+      this.ui.toast(Phaser.Utils.Array.GetRandom(BACK_ABOARD));
+      for (let i = 0; i < 6; i++) {
+        this.time.delayedCall(300 + i * 250, () => {
+          const d = this.add.rectangle(this.colin.x + Phaser.Math.Between(-6, 6) * K, this.colin.y - Phaser.Math.Between(4, 30) * K, K, 2 * K, 0x9fd3f0).setDepth(9998);
+          this.tweens.add({ targets: d, y: d.y + 10 * K, alpha: 0, duration: 400, onComplete: () => d.destroy() });
+        });
+      }
+      this.time.delayedCall(2600, () => job === this.colinJob && this.colinVanish());
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -935,7 +1344,7 @@ export class BoatScene extends Phaser.Scene {
       if (isBlow) this.spotted(x, y);
       else {
         GameState.addHappiness(-1);
-        this.ui.toast(Phaser.Utils.Array.GetRandom(['Just a whitecap.', 'A crab pot buoy.', 'A drifting log.', 'A diving gull.']));
+        this.ui.toast(Phaser.Utils.Array.GetRandom(['Just a whitecap.', 'A crab pot buoy.', 'A drifting log.', 'A diving gull.']), true);
       }
     });
   }
@@ -988,7 +1397,8 @@ export class BoatScene extends Phaser.Scene {
     }
     this.encounter = { species, whale, side, sprites, endsAt: GameState.minutes + ENCOUNTER_MIN, photographed: false };
     this.guests.filter((g) => g.mode === 'home' || g.mode === 'lingering').forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 2 * K, yoyo: true, duration: 150, repeat: 3 }));
-    if (whale && count === 1 && tex === 'orca' && whale.sex === 'M') this.ui.toast('Just one tall fin. A lone male!');
+    const gag = this.colinDiveGag(whale);
+    if (gag) this.time.delayedCall(1800, () => this.colinDive(gag));
     this.ui.toast(whale ? `Go to the ${side} rail and grab your camera! 📷` : `${SPECIES_LABEL[species]}! Enjoy the view.`);
     const behaviors = whale?.catalog.behaviors ?? [];
     if (behaviors.includes('breacher')) {
@@ -1037,7 +1447,7 @@ export class BoatScene extends Phaser.Scene {
       showoff
         ? ['BREACH! Right off the rail!', 'He did it AGAIN!', 'Another breach! The whole boat is screaming.', 'Is he... showing off for us?']
         : ['BREACH!', 'Whoa, a full breach!'],
-    ));
+    ), true);
   }
 
   private splashAt(x: number, y: number) {
@@ -1058,8 +1468,9 @@ export class BoatScene extends Phaser.Scene {
     this.quietSince = GameState.minutes;
     e.breachTimer?.remove();
     e.sprites.forEach((s) => this.tweens.add({ targets: s, alpha: 0, duration: 1500, onComplete: () => s.destroy() }));
+    if (this.colinGag) this.colinLeavesWater();
     this.tweens.add({ targets: this, seaSpeed: CRUISE_SPEED, duration: 3000 });
-    this.ui.toast('The whales head off on a long dive. Back up to speed!');
+    this.ui.toast('The whales head off on a long dive. Back up to speed!', true);
     this.time.delayedCall(2500, () => this.offerMiniGame());
   }
 
@@ -1114,7 +1525,7 @@ export class BoatScene extends Phaser.Scene {
       const x = Phaser.Math.Clamp(this.sam.x + Phaser.Math.Between(-60, 60) * K, 40 * K, this.boatW - 40 * K);
       this.splashAt(x, port ? -22 * K : this.boatH + 22 * K);
       run.splashAt = this.time.now - startedAt;
-      this.ui.toast('A guest: "WHOA, what was THAT?!"');
+      this.ui.toast('A guest: "WHOA, what was THAT?!"', true);
     });
     GameState.log.push(`Started a mini-game: ${def.name.toLowerCase()}`);
   }
@@ -1129,7 +1540,7 @@ export class BoatScene extends Phaser.Scene {
 
   /** Whether a guest's spot is inside the cabin (seats and carpet), where the mini-games happen. */
   guestInside(g: Guest) {
-    return 'sc'.includes(layoutAt(g.home.tile.x, g.home.tile.y));
+    return 'rlc'.includes(layoutAt(g.home.tile.x, g.home.tile.y));
   }
 
   /** A guest pops a request bubble. It stays until Sam brings the item. */
@@ -1239,7 +1650,9 @@ export class BoatScene extends Phaser.Scene {
     const s = this.script;
     const script = s && !this.scriptPhotographed && e.whale!.id === getWhale(s.whaleId).id ? { moves: s.moves, hunt: s.hunt } : undefined;
     if (script) this.scriptPhotographed = true;
-    this.scene.launch(SCENES.Photo, { whaleId: e.whale!.id, script });
+    // Colin jumped in (or is about to: Sam was quicker to the camera than he was to the rail).
+    if (this.colinGag && this.colinMode !== 'swimming') this.colinSplashdown();
+    this.scene.launch(SCENES.Photo, { whaleId: e.whale!.id, script, colin: this.colinGag ?? undefined });
     this.scene.pause();
   }
 
