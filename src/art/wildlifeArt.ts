@@ -116,6 +116,43 @@ const SPRITES: Record<string, string[][]> = {
       'ffffffff',
     ],
   ],
+  // Whole bodies, for prey out of the water: a Bigg's hunt tosses seals and porpoises into the
+  // air with a tail strike, and a fleeing sea lion leaps.
+  // Harbor seal: spotted gray, pale belly, little front flipper and hind flippers.
+  'seal-air': [
+    [
+      '....GGGGGGG.......',
+      '..GGgggGgggGGG....',
+      '.GgbgggggGgggGG..G',
+      'dgggGgggggggGgGGGG',
+      '.GggglllllllgGG.GG',
+      '..GGGllGlllGG.....',
+      '.....G............',
+    ],
+  ],
+  // Steller sea lion: big tan body, long flippers.
+  'sealion-air': [
+    [
+      '..TTTT..............',
+      '.TttTTTTTTTTT.......',
+      'dTbtTTTTTTTTTTTT....',
+      '.TTtttttTTTTTTTTTT.T',
+      '...TttttttTTTTTTTTTT',
+      '....TTT...TTTTT...T.',
+      '.....TT.............',
+    ],
+  ],
+  // Harbor porpoise: dark back, small triangular fin, lighter belly, tail flukes.
+  'porpoise-air': [
+    [
+      '.........d...........',
+      '........dd...........',
+      '...ddddGGGdddddd....d',
+      '.dGGGGGGGGGGGGGGGdddd',
+      'dGggggggggggggGGGdddd',
+      '.lllllllllllllggg...d',
+    ],
+  ],
   // Leaping salmon (the whole fish is out of the water).
   salmon: [
     [

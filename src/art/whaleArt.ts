@@ -882,6 +882,66 @@ export function idViewTexture(scene: Phaser.Scene, id: string, view: IdView, spe
   return key;
 }
 
+/**
+ * An orca's tail raised out of the water (tail slaps, and launching prey), seen from the side
+ * as it comes up: the tail stock with the flukes on top. Origin = the stock at the water line.
+ */
+export function orcaTailTexture(scene: Phaser.Scene, scale: number) {
+  const hw = Math.max(8, Math.round(34 * scale)); // fluke half-span, art px
+  const w = hw * 2 + 6, h = Math.ceil(hw * 2.2) + 4;
+  const ox = Math.round(w / 2), oy = h - 2;
+  const key = `orca-tail-${hw}`;
+  if (!scene.textures.exists(key)) {
+    canvasTexture(scene, key, w, h, (ctx) => {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const lx = (x + 0.5 - ox) / hw, up = (oy - y - 0.5) / hw, t = Math.abs(lx);
+          // Tail stock: narrows toward the flukes.
+          const stock = up >= 0 && up <= 1.5 && t < 0.2 - 0.08 * (up / 1.5);
+          // Flukes: swept-back lobes with pointed tips and a notch in the middle.
+          const low = 1.35 + 0.4 * t * t;
+          const thick = 0.42 * Math.pow(Math.max(0, 1 - t * t), 0.7) - (t < 0.07 ? 0.08 : 0);
+          const fluke = t <= 1 && up >= low && up <= low + thick;
+          if (!stock && !fluke) continue;
+          const rim = fluke && up > low + thick - 0.08; // light catching the top edge
+          px(ctx, ORCA_BLACK[rim ? 4 : fluke ? 2 + Math.round(t) : lx < -0.05 ? 3 : 1], x, y);
+        }
+      }
+      outline(ctx, 0, 0, w, h, '#0a1a26');
+    });
+  }
+  return { key, w, h, originX: ox / w, originY: oy / h };
+}
+
+const BLOOD = ['#4f0a10', '#7a121b', '#a11d26', '#c23a3a'];
+
+/** A patch of blood spreading on the water (art px radii): lumpy, darker at the edges. */
+export function bloodTexture(scene: Phaser.Scene, rx: number, ry: number, seed: number) {
+  rx = Math.max(4, Math.round(rx));
+  ry = Math.max(2, Math.round(ry));
+  const key = `blood-${rx}-${ry}-${seed}`;
+  if (!scene.textures.exists(key)) {
+    canvasTexture(scene, key, rx * 2 + 2, ry * 2 + 2, (ctx) => {
+      const r = rng(seed);
+      const cx = rx + 1, cy = ry + 1;
+      const lumps = Array.from({ length: 7 }, (_, k) => {
+        const a = (k / 7) * Math.PI * 2 + r();
+        const d = k === 0 ? 0 : 0.45 + 0.2 * r();
+        return { x: cx + Math.cos(a) * rx * d, y: cy + Math.sin(a) * ry * d, rx: rx * (0.4 + 0.2 * r()), ry: ry * (0.45 + 0.2 * r()) };
+      });
+      for (let j = 0; j < ry * 2 + 2; j++) {
+        for (let i = 0; i < rx * 2 + 2; i++) {
+          let d = Infinity;
+          for (const l of lumps) d = Math.min(d, ((i + 0.5 - l.x) / l.rx) ** 2 + ((j + 0.5 - l.y) / l.ry) ** 2);
+          if (d >= 1) continue;
+          px(ctx, BLOOD[d > 0.75 ? 0 : d > 0.45 ? 1 : d > 0.15 ? 2 : 3], i, j);
+        }
+      }
+    });
+  }
+  return key;
+}
+
 /** Cached splash texture (art px radii). */
 export function splashTexture(scene: Phaser.Scene, rx: number, ry: number) {
   rx = Math.max(3, Math.round(rx));

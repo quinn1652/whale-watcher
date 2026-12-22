@@ -366,10 +366,52 @@ export async function photo(browser, base) {
   await sleep(500);
   await page.evaluate(scene(`s.whales.forEach((w) => { w.mode = 'under'; w.img.setVisible(false); }); s.hunt();`));
   await sleep(1800);
-  const h = await page.evaluate(scene(`return { seal: s.critters.some((c) => c.kind === 'seal'), quick: s.whales.filter((w) => w.mode === 'quick').length };`));
-  check(h.seal && h.quick >= 1, `Bigg's hunt: a seal flees and the family makes quick surfacings (${JSON.stringify(h)})`);
-  await shot(page, 'photo-hunt');
+  const h = await page.evaluate(scene(`return { prey: s.critters.find((c) => ['seal', 'sealion', 'porpoise'].includes(c.kind))?.kind ?? null, quick: s.whales.filter((w) => w.mode === 'quick').length };`));
+  check(!!h.prey && h.quick >= 1, `Bigg's hunt: the prey flees and the family makes quick surfacings (${JSON.stringify(h)})`);
   await page.close();
+
+  // Each kind of prey, start to finish: tail slaps, a launch high into the air (seals and
+  // porpoises; sea lions get rammed), blood in the water. Filmstrips: photo-hunt-<prey>-<n>.
+  for (const prey of ['seal', 'porpoise', 'sealion']) {
+    page = await openPage(browser, base, `?scene=Photo&whaleId=T65A&prey=${prey}`);
+    await sleep(500);
+    await page.evaluate(scene(`s.whales.forEach((w) => { w.mode = 'under'; w.img.setVisible(false); }); s.hunt();`));
+    const seen = { tail: 0, topY: 999, blood: 0, bonus: false };
+    const frames = [1500, 3500, 5500, 6300, 7200, 8600];
+    const t0 = Date.now();
+    let f = 0;
+    while (Date.now() - t0 < 9500) {
+      const st = await page.evaluate(scene(`
+        const imgs = s.children.list.filter((o) => o.type === 'Image' && o.visible && o.active);
+        const key = (o) => o.texture.key;
+        const air = imgs.filter((o) => /^wl-(seal|porpoise)-air/.test(key(o)) && o.depth === 4700);
+        return {
+          tail: imgs.some((o) => key(o).startsWith('orca-tail')),
+          air: air.map((o) => [o.x, o.y]),
+          blood: imgs.filter((o) => key(o).startsWith('blood-')).length,
+        };`));
+      if (st.tail) seen.tail++;
+      seen.blood = Math.max(seen.blood, st.blood);
+      for (const [, y] of st.air) seen.topY = Math.min(seen.topY, y);
+      // Photograph the porpoise at the top of its flight.
+      if (prey === 'porpoise' && !seen.bonus && st.air.length && Date.now() - t0 > 6200) {
+        const [x, y] = st.air[0];
+        await page.mouse.move(x, y);
+        await page.mouse.down(); await page.mouse.up();
+        seen.bonus = true;
+      }
+      if (f < frames.length && Date.now() - t0 >= frames[f]) await shot(page, `photo-hunt-${prey}-${++f}`);
+      await sleep(120);
+    }
+    const log = await page.evaluate(`window.__state.log.join(' | ')`);
+    if (prey === 'sealion') {
+      check(seen.tail > 0 && seen.topY === 999 && seen.blood >= 3, `sea lion hunt: tail slaps, a ram (no launch), blood in the water (${JSON.stringify(seen)})`);
+    } else {
+      check(seen.tail > 0 && seen.topY < 150 && seen.blood >= 3, `${prey} hunt: tail slaps, launched high into the air, blood in the water (${JSON.stringify(seen)})`);
+    }
+    if (prey === 'porpoise') check(/Photographed a Bigg's hunt/.test(log), `a photo of the launch is a behavior shot (${log.split(' | ').filter((l) => /hunt/.test(l)).join(', ')})`);
+    await page.close();
+  }
 
   // Humpback lunge with diving gulls, plus wildlife from the current location.
   page = await openPage(browser, base, '?scene=Photo&whaleId=BCY0324');

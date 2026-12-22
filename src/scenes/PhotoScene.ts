@@ -5,7 +5,7 @@ import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
 import { GAME_YEAR, getWhale, type IdView, type WhaleProfile } from '../data/whales';
 import { travelCompanions } from '../data/catalog';
 import { getLocation } from '../data/geo';
-import { CLOSEUP_PX, SURFACED_BACK, flukeTexture, paintSea, paintSky, shotFromQuality, splashTexture, uprightWhaleTexture, whaleTexture, type PhotoShot, type WhaleTex } from '../art/whaleArt';
+import { CLOSEUP_PX, SURFACED_BACK, bloodTexture, flukeTexture, orcaTailTexture, paintSea, paintSky, shotFromQuality, splashTexture, uprightWhaleTexture, whaleTexture, type PhotoShot, type WhaleTex } from '../art/whaleArt';
 import { singular, wildlifeKind, wildlifeTextures, type WildlifeKind } from '../art/wildlifeArt';
 import { canvasTexture } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
@@ -93,6 +93,8 @@ interface PhotoWhale {
   diving: boolean;
 }
 
+type PreyKind = 'seal' | 'sealion' | 'porpoise';
+
 interface Critter {
   kind: WildlifeKind;
   name: string;
@@ -118,16 +120,22 @@ export class PhotoScene extends Phaser.Scene {
   /** A curated trip: the subject's next surfacings, in order, and whether the group hunts. */
   private scriptMoves: ScriptedMove[] = [];
   private scriptHunt = false;
+  /** Dev / verify: which animal a Bigg's hunt goes after. */
+  private preyKind: PreyKind | null = null;
+  /** A hunt moment worth a photo right now (a tail slap, a launch), and its bonus. */
+  private moment: { img: Phaser.GameObjects.Image; label: string; points: number; taken: boolean } | null = null;
 
   constructor() {
     super(SCENES.Photo);
   }
 
-  create(data: { whaleId: string; script?: { moves?: ScriptedMove[]; hunt?: boolean } }) {
+  create(data: { whaleId: string; script?: { moves?: ScriptedMove[]; hunt?: boolean }; prey?: string }) {
     fitToDesign(this, { backdrop: PALETTE.seaDark });
     this.whale = getWhale(data.whaleId);
     this.scriptMoves = [...(data.script?.moves ?? [])];
     this.scriptHunt = !!data.script?.hunt;
+    this.preyKind = data.prey === 'seal' || data.prey === 'sealion' || data.prey === 'porpoise' ? data.prey : null;
+    this.moment = null;
     this.whales = [];
     this.critters = [];
     this.shotsLeft = SHOTS;
@@ -438,9 +446,10 @@ export class PhotoScene extends Phaser.Scene {
     this.tweens.add({ targets: p, y: p.y - 30 * scale, alpha: 0, scaleY: S * 1.3, duration: 1300, onComplete: () => p.destroy() });
   }
 
-  private bigSplash(x: number, water: number, scale: number, c: number) {
+  private bigSplash(x: number, water: number, scale: number, c: number, tint?: number) {
     const key = splashTexture(this, 40 * scale + 6, 14 * scale + 4);
     const s = this.add.image(snap(x), water + 4, key).setOrigin(0.5, 0.85).setScale(S).setDepth(c * 100 + 0.8);
+    if (tint !== undefined) s.setTint(tint); // bloody spray
     this.tweens.add({ targets: s, y: s.y - 10 * scale, alpha: 0, delay: 350, duration: 900, onComplete: () => s.destroy() });
   }
 
@@ -464,27 +473,7 @@ export class PhotoScene extends Phaser.Scene {
     }
 
     if (species === 'biggs') {
-      // A harbor seal pops up, panics and runs; the family closes in with splashy, quick surfacings.
-      toast(this, 'They\'re hunting! A harbor seal is in big trouble…', 150);
-      const prey = this.critter('seal', 'harbor seal', lead.x + lead.dir * 160, Phaser.Math.Clamp(lead.c + 0.05, 0, 1));
-      this.tweens.add({ targets: prey.img, alpha: 1, duration: 300 });
-      this.tweens.add({ targets: prey.img, x: prey.img.x + lead.dir * 180, duration: 5200, ease: 'Sine.easeIn' });
-      for (let k = 0; k < 5; k++) {
-        this.time.delayedCall(400 + k * 1000, () => {
-          this.smallSplash(prey.img.x, prey.img.y);
-          prey.img.setAlpha(k % 2 ? 1 : 0.3);
-        });
-      }
-      hunters.forEach((w, i) => this.time.delayedCall(600 + i * 450, () => this.surface(w, 'quick', true)));
-      hunters.slice(0, 2).forEach((w, i) => this.time.delayedCall(2600 + i * 500, () => {
-        w.x = prey.img.x - w.dir * 40;
-        this.surface(w, 'quick', true);
-      }));
-      this.time.delayedCall(5400, () => {
-        this.bigSplash(prey.img.x, prey.img.y, lead.scale, lead.c);
-        this.removeCritter(prey);
-        toast(this, '…and the seal is gone. Nature is metal.', 150);
-      });
+      this.biggsHunt(lead, hunters);
       return;
     }
 
@@ -494,6 +483,227 @@ export class PhotoScene extends Phaser.Scene {
       this.time.delayedCall(300 + k * 1300, () => this.salmonLeap(lead.x + lead.dir * (90 + k * 40), lead.water, lead.dir));
     }
     hunters.slice(0, 3).forEach((w, i) => this.time.delayedCall(700 + i * 900, () => this.surface(w, 'quick', true)));
+  }
+
+  /** What a Bigg's hunt goes after here: harbor seals anywhere, plus porpoises and sea lions. */
+  private pickPrey(): { kind: PreyKind; name: string } {
+    const here = new Map<PreyKind, string>();
+    for (const n of getLocation(GameState.locationKey)?.wildlife ?? []) {
+      const k = wildlifeKind(n);
+      if ((k === 'seal' || k === 'sealion' || k === 'porpoise') && !here.has(k)) here.set(k, singular(n));
+    }
+    if (!here.has('seal')) here.set('seal', 'harbor seal');
+    if (!here.has('porpoise')) here.set('porpoise', 'harbor porpoise');
+    if (this.preyKind) return { kind: this.preyKind, name: here.get(this.preyKind) ?? { seal: 'harbor seal', sealion: 'Steller sea lion', porpoise: 'harbor porpoise' }[this.preyKind] };
+    const weights: Record<PreyKind, number> = { seal: 4, porpoise: 3, sealion: 3 };
+    const options = [...here.entries()];
+    let r = Math.random() * options.reduce((t, [k]) => t + weights[k], 0);
+    for (const [kind, name] of options) {
+      if ((r -= weights[kind]) <= 0) return { kind, name };
+    }
+    return { kind: 'seal', name: here.get('seal')! };
+  }
+
+  /**
+   * A Bigg's hunt, the way it looks from a boat: the prey bolts, the family chases it with fast,
+   * splashy surfacings, tail slaps stun it, and seals and porpoises get launched into the air by
+   * a tail strike. Then blood in the water, the family sharing the meal, and gulls for scraps.
+   * (Sea lions are too big to toss: they fight back and get rammed.) About 8 seconds.
+   */
+  private biggsHunt(lead: PhotoWhale, hunters: PhotoWhale[]) {
+    const prey = this.pickPrey();
+    const dir = lead.dir;
+    const c = Phaser.Math.Clamp(lead.c + 0.05, 0, 1);
+    const water = snap(waterAt(c));
+    const scale = lead.scale;
+    let x = Phaser.Math.Clamp(lead.x + dir * 120, 140, GAME_WIDTH - 140);
+    const sealion = prey.kind === 'sealion';
+    toast(this, {
+      seal: `They're hunting! A ${prey.name} is in big trouble…`,
+      porpoise: `They're hunting! A ${prey.name} is running for its life…`,
+      sealion: `They're going after a ${prey.name}! This could get wild…`,
+    }[prey.kind], 150);
+
+    // The chase: the prey breaks the surface in a panic, a bit farther on each time.
+    const head = this.critter(prey.kind, prey.name, x, c);
+    head.img.setFlipX(dir === 1);
+    const bursts = 5;
+    for (let k = 0; k < bursts; k++) {
+      this.time.delayedCall(200 + k * 600, () => {
+        if (!head.img.active) return;
+        x = Phaser.Math.Clamp(x + dir * Phaser.Math.Between(35, 60), 80, GAME_WIDTH - 80);
+        if (sealion || prey.kind === 'porpoise') {
+          // Porpoising: a quick leap clear of the water.
+          head.img.setAlpha(0);
+          this.leap(prey.kind, x, water, c, dir, sealion ? 30 : 22, 480);
+        } else {
+          head.img.setPosition(snap(x), water + 2).setAlpha(1);
+          this.tweens.add({ targets: head.img, y: water + 2 - 2 * S, yoyo: true, duration: 220 });
+        }
+        this.smallSplash(x, water);
+      });
+    }
+    // The family closes in behind it with fast, splashy breaths.
+    hunters.forEach((w, i) => this.time.delayedCall(500 + i * 350, () => {
+      w.x = x - dir * (70 + i * 45);
+      this.surface(w, 'quick', true);
+    }));
+    if (sealion) this.time.delayedCall(2300, () => toast(this, 'The sea lion is fighting back!', 150));
+
+    // Tail slaps: they stun the prey (and keep the whales safe from bites).
+    const slaps = sealion ? [3200, 4100, 5000] : [3200, 4200];
+    slaps.forEach((t, i) => this.time.delayedCall(t, () => {
+      head.img.setAlpha(0);
+      this.tailSlap(x + Phaser.Math.Between(-20, 20), water, scale, c, dir, i > 0);
+      if (i === 0) toast(this, 'Tail slap!', 150);
+    }));
+    // In between, the stunned prey flounders at the surface.
+    this.time.delayedCall(slaps[0] + 600, () => head.img.active && head.img.setPosition(snap(x), water + 2).setAlpha(1));
+
+    const finale = slaps[slaps.length - 1] + 1000;
+    this.time.delayedCall(finale, () => {
+      if (!head.img.active) return;
+      this.removeCritter(head);
+      if (sealion) {
+        // A full-speed ram from below.
+        const ram = hunters[0];
+        ram.x = x - dir * 30;
+        this.surface(ram, 'quick', true);
+        this.bigSplash(x, water, scale * 1.4, c);
+        this.bloodSpray(x, water, 18);
+        this.bloodPool(x, water, c, 22);
+        this.cameras.main.shake(200, 0.004);
+        toast(this, 'RAM!', 150);
+        this.time.delayedCall(700, () => this.kill(x, water, c, hunters, dir));
+      } else {
+        this.launch(prey.kind as 'seal' | 'porpoise', x, water, c, scale, dir, () => this.kill(x + dir * 90, water, c, hunters, dir));
+      }
+    });
+  }
+
+  /** The tail rises out of the water and slams down. */
+  private tailSlap(x: number, water: number, scale: number, c: number, dir: 1 | -1, bloody: boolean) {
+    const tail = orcaTailTexture(this, scale);
+    const img = this.add.image(snap(x), water, tail.key).setOrigin(tail.originX, tail.originY).setScale(S).setDepth(c * 100 + 0.6);
+    const texH = tail.h;
+    const place = (k: number, tilt: number) => {
+      const y = snap(water + (1 - k) * texH * S);
+      img.setPosition(snap(x), y).setAngle(tilt);
+      this.cropTo(img, texH, y - tail.originY * texH * S, water);
+    };
+    place(0, 0);
+    this.moment = { img, label: 'TAIL SLAP SHOT! 📸', points: 60, taken: false };
+    const rise = { k: 0 };
+    this.tweens.add({
+      targets: rise, k: 1, duration: 380, ease: 'Quad.easeOut', onUpdate: () => place(rise.k, 0),
+      onComplete: () => this.tweens.add({
+        targets: rise, k: 0, duration: 170, delay: 160, ease: 'Quad.easeIn', onUpdate: () => place(rise.k, dir * 30 * (1 - rise.k)),
+        onComplete: () => {
+          img.destroy();
+          this.bigSplash(x, water, scale * 1.2, c);
+          if (bloody) {
+            this.bloodSpray(x, water, 14);
+            this.bloodPool(x, water, c, 16);
+          }
+          this.cameras.main.shake(150, 0.003);
+        },
+      }),
+    });
+  }
+
+  /** A tail strike from below sends the prey flying, spinning, very high, then it splashes down. */
+  private launch(kind: 'seal' | 'porpoise', x: number, water: number, c: number, scale: number, dir: 1 | -1, done: () => void) {
+    // The tail comes up right under it…
+    const tail = orcaTailTexture(this, scale);
+    const t = this.add.image(snap(x), water, tail.key).setOrigin(tail.originX, tail.originY).setScale(S).setDepth(c * 100 + 0.6);
+    const flick = { k: 0 };
+    const placeTail = () => {
+      const y = snap(water + (1 - flick.k) * tail.h * S);
+      t.setPosition(snap(x), y);
+      this.cropTo(t, tail.h, y - tail.originY * tail.h * S, water);
+    };
+    placeTail();
+    this.tweens.add({ targets: flick, k: 1, duration: 260, ease: 'Quad.easeOut', yoyo: true, hold: 120, onUpdate: placeTail, onComplete: () => t.destroy() });
+    this.bigSplash(x, water, scale * 1.3, c);
+    this.bloodSpray(x, water, 12);
+    this.bloodPool(x, water, c, 16);
+    this.cameras.main.shake(200, 0.005);
+
+    // …and up it goes: from the water nearly to the top of the frame.
+    const [key] = wildlifeTextures(this, `${kind}-air`);
+    const body = this.add.image(snap(x), water, key).setScale(S).setDepth(4700).setFlipX(dir === 1);
+    this.critters.push({ kind, name: kind === 'seal' ? 'harbor seal' : 'harbor porpoise', img: body });
+    this.moment = { img: body, label: kind === 'seal' ? 'SEAL LAUNCH! 📸 Nobody will believe this.' : 'PORPOISE LAUNCH! 📸 Unreal.', points: 100, taken: false };
+    toast(this, kind === 'seal' ? 'WHOA! They launched the seal!' : 'WHOA! The porpoise is airborne!', 150);
+    const height = water - 45;
+    const fly = { t: 0 };
+    this.tweens.add({
+      targets: fly, t: 1, duration: 1900, delay: 120,
+      onUpdate: () => {
+        const u = fly.t;
+        body.setPosition(snap(x + dir * 90 * u), snap(water - height * 4 * u * (1 - u))).setAngle(dir * 900 * u);
+      },
+      onComplete: () => {
+        this.critters = this.critters.filter((cr) => cr.img !== body);
+        body.destroy();
+        this.bigSplash(x + dir * 90, water, scale * 1.2, c);
+        this.bloodSpray(x + dir * 90, water, 16);
+        done();
+      },
+    });
+  }
+
+  /** The end: a slick of blood spreading, the family sharing the meal, gulls coming in for scraps. */
+  private kill(x: number, water: number, c: number, hunters: PhotoWhale[], dir: 1 | -1) {
+    this.moment = null;
+    for (let k = 0; k < 6; k++) {
+      this.time.delayedCall(k * 350, () => this.bloodPool(x + Phaser.Math.Between(-70, 70), water + Phaser.Math.Between(-2, 8), c, Phaser.Math.Between(14, 26)));
+    }
+    hunters.forEach((w, i) => this.time.delayedCall(500 + i * 400, () => {
+      w.x = x + dir * Phaser.Math.Between(-60, 40);
+      this.surface(w, 'quick', true);
+    }));
+    this.time.delayedCall(900, () => this.gullsDive(x, water, 6));
+    toast(this, '…and that\'s lunch. Nature is metal.', 150);
+    GameState.log.push('Watched a Bigg\'s hunt');
+  }
+
+  /** A leap clear of the water (a porpoising porpoise or sea lion). */
+  private leap(kind: PreyKind, x: number, water: number, c: number, dir: 1 | -1, height: number, ms: number) {
+    const [key] = wildlifeTextures(this, `${kind}-air`);
+    // A Steller sea lion is almost half an orca's length: draw it at double size.
+    const img = this.add.image(snap(x), water, key).setScale(kind === 'sealion' ? S * 2 : S).setDepth(c * 100 + 0.3).setFlipX(dir === 1);
+    const arc = { t: 0 };
+    this.tweens.add({
+      targets: arc, t: 1, duration: ms,
+      onUpdate: () => img.setPosition(snap(x + dir * 40 * arc.t), snap(water + 4 - height * 4 * arc.t * (1 - arc.t))).setAngle(dir * Phaser.Math.Linear(-25, 25, arc.t)),
+      onComplete: () => {
+        img.destroy();
+        this.smallSplash(x + dir * 40, water);
+      },
+    });
+  }
+
+  /** Red droplets thrown up from a strike. */
+  private bloodSpray(x: number, water: number, n: number) {
+    for (let i = 0; i < n; i++) {
+      const d = this.add.rectangle(snap(x + Phaser.Math.Between(-20, 20)), water, S * Phaser.Math.Between(1, 2), S * Phaser.Math.Between(1, 2), Phaser.Utils.Array.GetRandom([0x7a121b, 0xa11d26, 0xc23a3a])).setDepth(4650);
+      const vx = Phaser.Math.Between(-70, 70), up = Phaser.Math.Between(30, 90);
+      const arc = { t: 0 };
+      this.tweens.add({
+        targets: arc, t: 1, duration: Phaser.Math.Between(500, 800),
+        onUpdate: () => d.setPosition(snap(x + vx * arc.t), snap(water - up * 4 * arc.t * (1 - arc.t))),
+        onComplete: () => d.destroy(),
+      });
+    }
+  }
+
+  /** A patch of blood on the water that lingers, then slowly fades. */
+  private bloodPool(x: number, water: number, c: number, rx: number) {
+    const key = bloodTexture(this, rx, Math.max(2, rx * 0.22), Phaser.Math.Between(1, 6));
+    const img = this.add.image(snap(x), snap(water + 2), key).setOrigin(0.5).setScale(S).setDepth(c * 100 + 0.15).setAlpha(0);
+    this.tweens.add({ targets: img, alpha: 0.9, duration: 400 });
+    this.tweens.add({ targets: img, alpha: 0, delay: 12000, duration: 4000, onComplete: () => img.destroy() });
   }
 
   private salmonLeap(x: number, water: number, dir: 1 | -1) {
@@ -709,6 +919,19 @@ export class PhotoScene extends Phaser.Scene {
         GameState.score += floyd ? 90 : 60;
         GameState.addHappiness(3);
         GameState.log.push(floyd ? `Photographed ${w.profile.nickname ?? w.profile.id}'s Pink Floyd breach` : `Photographed a ${w.mode} (${w.profile.id})`);
+      }
+    }
+
+    // A hunt moment in the frame: the tail slap or the launch.
+    const m = this.moment;
+    if (m && !m.taken && m.img.active && m.img.visible) {
+      const b = m.img.getBounds();
+      if (Math.abs(b.centerX - vx) < 120 && Math.abs(b.centerY - vy) < 100) {
+        m.taken = true;
+        behavior = m.label;
+        GameState.score += m.points;
+        GameState.addHappiness(4);
+        GameState.log.push(`Photographed a Bigg's hunt: ${m.label.split('!')[0].toLowerCase()}`);
       }
     }
 
