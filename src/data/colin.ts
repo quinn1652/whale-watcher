@@ -66,9 +66,9 @@ export const DIVE_TOASTS = [
   'SAM: "COLIN!! There are LAWS about this!"',
 ];
 export const BACK_ABOARD = [
-  'Colin climbs back aboard at the stern. Dripping. Grinning. "Water\'s great!"',
-  'Colin is back aboard, soaking wet. Nobody saw him climb up. Nobody asks.',
-  'Colin squelches out of the stern. "Did you get a picture? Tell me you got a picture."',
+  'Colin hauls himself back over the rail. Dripping. Grinning. "Water\'s great!"',
+  'Colin is back aboard, soaking wet. He climbed the rail like it was a ladder. It is not a ladder.',
+  'Colin flops over the rail onto the deck. "Did you get a picture? Tell me you got a picture."',
 ];
 
 /** The close-up: what pops up while it happens, and the photo bonus. */

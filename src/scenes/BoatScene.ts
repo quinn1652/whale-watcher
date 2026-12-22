@@ -155,7 +155,7 @@ const MINI_GAMES: Record<MiniGameKind, MiniGameDef> = {
   blankets: {
     title: '🧺 MINI GAME: BLANKET RUN! 🧺',
     intro: 'The boat is speeding up and the guests are FREEZING!\n'
-      + `Grab blankets from the basket in the cabin (back corner, by the door) with ${hint('SPACE', 'the button')}, up to 3 at a time, `
+      + `Grab blankets from the basket on the naturalist station with ${hint('SPACE', 'the button')}, up to 3 at a time, `
       + 'and wrap up as many guests as you can in 30 seconds.',
     yes: 'Make them cozy!',
     noToast: 'Back to whale spotting. The guests shiver in silence.',
@@ -174,7 +174,7 @@ const MINI_GAMES: Record<MiniGameKind, MiniGameDef> = {
   binoculars: {
     title: '🔭 MINI GAME: BINOCULAR RUSH! 🔭',
     intro: 'The whales went down for a long dive and EVERYONE wants to be the first to spot them!\n'
-      + `Grab loaner binoculars from the crate on the snack bar with ${hint('SPACE', 'the button')}, up to 3 at a time, `
+      + `Grab loaner binoculars from the crate on the naturalist station with ${hint('SPACE', 'the button')}, up to 3 at a time, `
       + 'and hand out as many as you can in 30 seconds.',
     yes: 'Hand them out!',
     noToast: 'Back to whale spotting. The guests squint at the horizon.',
@@ -1024,11 +1024,21 @@ export class BoatScene extends Phaser.Scene {
     else this.colinFix();
   }
 
-  /** Up through the hatch. Returns a token: callbacks from an older visit check it and bow out. */
-  private colinAppear(wet = false): number {
+  /**
+   * How far a tile is from being on screen (world px; 0 = comfortably inside the view). Colin
+   * picks his spots by this, so what he gets up to happens where you can see it.
+   */
+  offScreen(t: TilePos) {
+    const v = this.cameras.main.worldView, m = TILE / 2;
+    const x = tileX(t.x), y = tileY(t.y) - CHAR_H / 2;
+    return Math.hypot(Math.max(v.x + m - x, 0, x - (v.right - m)), Math.max(v.y + m - y, 0, y - (v.bottom - m)));
+  }
+
+  /** Up through the hatch (or, `at`, over the rail somewhere). Returns a token: callbacks from an older visit check it and bow out. */
+  private colinAppear(wet = false, at: TilePos = COLIN_HATCH): number {
     this.tweens.killTweensOf(this.colin);
-    const x = tileX(COLIN_HATCH.x), y = tileY(COLIN_HATCH.y);
-    this.colinTile = { ...COLIN_HATCH };
+    const x = tileX(at.x), y = tileY(at.y);
+    this.colinTile = { ...at };
     this.colinPath = [];
     this.colinArrive = null;
     this.colinChasing = false;
@@ -1130,10 +1140,10 @@ export class BoatScene extends Phaser.Scene {
   private async colinHandOver(job: number, snack: { emoji: string; line: string }, waited = 0) {
     if (job !== this.colinJob) return;
     this.colinChasing = false;
-    // Sam is in the middle of something: he hovers, then gives up and leaves it at the snack bar.
+    // Sam is in the middle of something: he hovers, then gives up and leaves it on the naturalist station.
     if (this.ui.busy || this.binoculars || this.miniGame || this.cameraOpen || this.ending || this.encounter) {
       if (waited > 12_000) {
-        this.ui.toast('Colin left a snack for you at the snack bar. A guest ate it.');
+        this.ui.toast('Colin left a snack for you on the naturalist station. A guest ate it.');
         return this.colinGoHome();
       }
       this.time.delayedCall(500, () => this.colinHandOver(job, snack, waited + 500));
@@ -1166,12 +1176,17 @@ export class BoatScene extends Phaser.Scene {
 
   private colinFix() {
     const head = FIXES.find((f) => f.effect === 'head')!;
-    let fix = this.headDirty && Math.random() < 0.6 ? head : nextFix();
     // The heads mirror each other: for the starboard one, stand on its other side.
-    if (fix === head && this.headDirty && this.dirtyToilet === 1) {
-      const t = SPOTS.toilets[1];
-      fix = { ...head, stand: { x: t.x, y: t.y - 1 }, face: 'down' };
+    const t = SPOTS.toilets[1];
+    const headFix: ColinFix = this.headDirty && this.dirtyToilet === 1 ? { ...head, stand: { x: t.x, y: t.y - 1 }, face: 'down' } : head;
+    // A job you can watch: something on screen (or just off it). Otherwise the nearest one.
+    const near = (f: ColinFix) => this.offScreen(f.stand) <= TILE;
+    let fix: ColinFix | undefined = this.headDirty && near(headFix) && Math.random() < 0.6 ? headFix : undefined;
+    for (let i = 0; !fix && i < FIXES.length; i++) {
+      const f = nextFix();
+      if (near(f)) fix = f === head ? headFix : f;
     }
+    fix ??= [...FIXES].sort((a, b) => this.offScreen(a.stand) - this.offScreen(b.stand))[0];
     const job = this.colinAppear();
     this.time.delayedCall(500, () => {
       if (job === this.colinJob && !this.colinWalk(fix.stand, COLIN_SPEED, () => this.colinWork(job, fix))) this.colinGoHome();
@@ -1232,13 +1247,23 @@ export class BoatScene extends Phaser.Scene {
     this.colinGag = gag;
     const job = this.colinAppear();
     const row = e.side === 'port' ? 1 : BOAT_LAYOUT.length - 2;
+    this.colinSide = e.side;
     const lead = e.sprites[0];
-    const x = Phaser.Math.Clamp(Math.round((lead?.x ?? this.sam.x) / TILE) - 2, 4, BOAT_LAYOUT[0].length - 6);
+    // Toward the whales, but over the rail somewhere you can see him go.
+    const x = this.visibleRailX(Math.round((lead?.x ?? this.sam.x) / TILE) - 2);
     this.time.delayedCall(450, () => {
       if (job !== this.colinJob) return;
       if (!this.colinWalk({ x, y: row }, COLIN_RUN, () => this.colinJump(job))) this.colinSplashdown();
     });
   }
+
+  /** A deck column along the rail, as close to `want` as stays on screen. */
+  private visibleRailX(want: number) {
+    const v = this.cameras.main.worldView;
+    const lo = Math.max(4, Math.ceil(v.x / TILE) + 1), hi = Math.min(BOAT_LAYOUT[0].length - 6, Math.floor(v.right / TILE) - 2);
+    return lo <= hi ? Phaser.Math.Clamp(want, lo, hi) : Phaser.Math.Clamp(want, 4, BOAT_LAYOUT[0].length - 6);
+  }
+  private colinSide: 'port' | 'starboard' = 'port';
 
   private colinJump(job: number) {
     const e = this.encounter;
@@ -1296,7 +1321,9 @@ export class BoatScene extends Phaser.Scene {
     this.colinMode = 'busy';
     this.time.delayedCall(6000, () => {
       if (this.ending) return;
-      const job = this.colinAppear(true);
+      // He hauls himself back over the rail where you can see him, then squelches off below.
+      const rail = { x: this.visibleRailX(Math.round(this.sam.x / TILE)), y: this.colinSide === 'port' ? 1 : BOAT_LAYOUT.length - 2 };
+      const job = this.colinAppear(true, rail);
       this.ui.toast(Phaser.Utils.Array.GetRandom(BACK_ABOARD));
       for (let i = 0; i < 6; i++) {
         this.time.delayedCall(300 + i * 250, () => {
@@ -1304,7 +1331,7 @@ export class BoatScene extends Phaser.Scene {
           this.tweens.add({ targets: d, y: d.y + 10 * K, alpha: 0, duration: 400, onComplete: () => d.destroy() });
         });
       }
-      this.time.delayedCall(2600, () => job === this.colinJob && this.colinVanish());
+      this.time.delayedCall(2600, () => job === this.colinJob && this.colinGoHome());
     });
   }
 

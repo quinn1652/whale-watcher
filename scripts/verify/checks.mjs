@@ -1643,6 +1643,37 @@ export async function colin(browser, base) {
     return { dx: Math.round(Math.abs(c.x - noseX)), dy: Math.round(Math.abs(c.y - noseY)) };`);
   check(up && pose.dx <= 2 && pose.dy <= 2, `he stands on the tip of the spy-hopping whale's nose (${JSON.stringify({ up, ...pose })})`);
   await page.close();
+
+  // Where you can see him: with Sam up at the bow (the stern hatch is off screen), his repairs,
+  // his dive and his climb back aboard all happen on screen or just off it.
+  page = await openPage(browser, base, '?scene=Boat', undefined, { colin: true });
+  await sleep(1500);
+  await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {}; b.colinNextAt = 1e9;
+    b.sam.setPosition(38 * ${TILE} + 16, 6 * ${TILE} + 28);`);
+  await sleep(500);
+  check(await boat('return b.offScreen({ x: 4, y: 10 }) > 0;'), 'the hatch is off screen with Sam at the bow');
+  const far = [];
+  for (let i = 0; i < 6; i++) {
+    await boat(`b.colinMode = 'away'; b.colin.setVisible(false); b.colinVisit('fix');`);
+    await sleep(600);
+    const d = await boat(`const t = b.colinPath[b.colinPath.length - 1]?.tile ?? b.colinTile; return { t, d: b.offScreen(t) };`);
+    if (d.d > TILE) far.push(`${d.t.x},${d.t.y}`);
+  }
+  check(far.length === 0, `his repair jobs are on screen (${6 - far.length}/6; off: ${far.join(' ') || 'none'})`);
+  await boat(`b.colinJob++; b.colinMode = 'away'; b.colin.setVisible(false); b.colinDove = false;
+    b.startEncounter('srkw', 'port', 'J26'); b.encounter.sprites.forEach((s) => s.x = 3 * ${TILE}); b.colinDive('ride');`);
+  await sleep(600);
+  // (The rail is the deck's edge: with Sam mid-deck it can sit just above the view, so rail spots
+  // must be on screen left to right and within a couple of tiles up or down.)
+  const railCheck = (t) => `const v = b.cameras.main.worldView, x = ${t}.x * ${TILE} + 16; return { t: ${t}, inX: x > v.x && x < v.right, d: b.offScreen(${t}) };`;
+  const dive = await boat(`const tt = b.colinPath[b.colinPath.length - 1].tile; ${railCheck('tt')}`);
+  check(dive.inX && dive.d <= 2 * TILE, `he goes over the rail on screen, not by whales at the far stern (${dive.t.x},${dive.t.y})`);
+  await boat(`b.colinSplashdown(); b.endEncounter();`);
+  await sleep(6600);
+  const back = await boat(`const tt = b.colinTile; const r = (() => { ${railCheck('tt')} })(); return { ...r, vis: b.colin.visible };`);
+  check(back.vis && back.inX && back.d <= 2 * TILE, `he climbs back aboard where you can see him (${back.t.x},${back.t.y})`);
+  await shot(page, 'colin-back-aboard');
+  await page.close();
 }
 
 /** In-page: a saved photo texture (a DynamicTexture) as a PNG data URL. */

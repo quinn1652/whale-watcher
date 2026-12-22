@@ -139,7 +139,7 @@ function drawTiles(ctx: Ctx) {
   for (const [bx, c] of [[6, '#e74c3c'], [10, '#f1c40f'], [14, '#2ecc71'], [20, '#ecf0f1']] as const) px(ctx, c, x + bx, 21, 2, 2);
   px(ctx, '#0d0f12', x + 2, 28, 28, 1);
 
-  // COUNTER — snack bar (wood top, dark front)
+  // COUNTER — the naturalist station's C-counter (wood top, dark front)
   x = at(T.COUNTER);
   carpet(ctx, x, 18);
   gradient(ctx, x, 3, S, 10, ['#e0b57d', '#d1a46b', '#b98a52']);
@@ -591,7 +591,7 @@ function makeProps(scene: Phaser.Scene) {
   });
 
   // Binocular rush: a bubble asking for binoculars, the pair Sam carries, the pair a guest
-  // wears on a neck strap, and the loaner crate on the snack bar counter.
+  // wears on a neck strap, and the loaner crate on the naturalist station.
   bubble('bubble-binos', (ctx) => handBinos(ctx, 3, 5));
   canvasTexture(scene, 'binos', 16, 12, (ctx) => {
     handBinos(ctx, 1, 1);
