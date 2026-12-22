@@ -6,6 +6,8 @@ dist/
 
 # Claude Code: personal files + verification output
 CLAUDE.local.md
+# The real gift link and answers (only the sealed version in src/data/gift.ts is committed)
+gift.local.json
 .claude/settings.local.json
 .shots/
 scripts/map/.cache/

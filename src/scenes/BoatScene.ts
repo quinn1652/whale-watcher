@@ -8,6 +8,8 @@ import { routePosition } from '../data/geo';
 import { QUESTIONS, type AnswerKind, type PassengerQuestion } from '../data/questions';
 import { CAPTAIN_REPLIES, PUN_CHUCKLES, PUN_GROANS, PUNS, SAM_COMEBACKS } from '../data/puns';
 import { deck } from '../data/deck';
+import { GIFT_TRIP, SPECIAL_TRIPS, type SpecialTrip } from '../data/specialTrips';
+import { finishTrip, tripsDone } from '../state/save';
 import { SPECIES_LABEL, getWhale, pickEncounterWhale, type Species, type WhaleProfile } from '../data/whales';
 import { travelCompanions } from '../data/catalog';
 import { GameState } from '../state/GameState';
@@ -232,6 +234,11 @@ export class BoatScene extends Phaser.Scene {
   private whalesOut: { species: Species; expiresAt: number } | null = null;
   private encounter: Encounter | null = null;
   private ending = false;
+  /** A curated trip (the first few on this device): its first sighting and photo moments. */
+  private script: SpecialTrip | null = null;
+  /** The curated whale has been spotted / photographed this trip. */
+  private scriptSpotted = false;
+  private scriptPhotographed = false;
   /** The mini-game, while one is on. */
   miniGame: MiniGame | null = null;
   /** Mini-games still to offer this trip (one per whale dive). */
@@ -268,6 +275,9 @@ export class BoatScene extends Phaser.Scene {
     this.whalesOut = null;
     this.encounter = null;
     this.ending = false;
+    this.script = SPECIAL_TRIPS[tripsDone()] ?? null;
+    this.scriptSpotted = false;
+    this.scriptPhotographed = false;
     this.miniGame = null;
     this.miniGamesLeft = Phaser.Utils.Array.Shuffle<MiniGameKind>(['blankets', 'binoculars']);
     this.quietSince = 0;
@@ -548,7 +558,9 @@ export class BoatScene extends Phaser.Scene {
     // After a few quiet minutes the whales show up anyway (never in the harbor, which has no odds).
     if (!this.whalesOut && !this.encounter && GameState.minutes % SIGHTING_EVERY_MIN === 0) {
       const overdue = GameState.minutes - this.quietSince >= MAX_QUIET_MIN && Object.keys(pos.near.sightings).length > 0;
-      const species = rollSpecies(pos.near.sightings, SIGHTING_BOOST) ?? (overdue ? likeliestSpecies(pos.near.sightings) : null);
+      // A curated trip: its whales are the first ones out once we leave the harbor.
+      const scripted = this.script && !this.scriptSpotted && Object.keys(pos.near.sightings).length > 0 ? this.script.species : null;
+      const species = scripted ?? rollSpecies(pos.near.sightings, SIGHTING_BOOST) ?? (overdue ? likeliestSpecies(pos.near.sightings) : null);
       if (species) {
         this.whalesOut = { species, expiresAt: GameState.minutes + WHALES_OUT_MIN };
         // A guest notices something — a hint to go to the binoculars.
@@ -946,7 +958,9 @@ export class BoatScene extends Phaser.Scene {
       { speaker: 'SAM (on the PA)', text: `Blow! Whales at ${hour} o'clock, folks!` },
       { speaker: 'CAPTAIN', text: `Nice spot, Sam. Slowing down — we'll keep our distance and let them come by on the ${side} side.` },
     ]);
-    this.startEncounter(species, side);
+    const curated = this.script && !this.scriptSpotted && species === this.script.species ? this.script : null;
+    if (curated) this.scriptSpotted = true;
+    this.startEncounter(species, side, curated?.whaleId);
   }
 
   /** `whaleId` forces a specific whale (dev console / verify). */
@@ -1222,7 +1236,10 @@ export class BoatScene extends Phaser.Scene {
     const e = this.encounter!;
     this.cameraOpen = true;
     this.ui.setPrompt(null);
-    this.scene.launch(SCENES.Photo, { whaleId: e.whale!.id });
+    const s = this.script;
+    const script = s && !this.scriptPhotographed && e.whale!.id === getWhale(s.whaleId).id ? { moves: s.moves, hunt: s.hunt } : undefined;
+    if (script) this.scriptPhotographed = true;
+    this.scene.launch(SCENES.Photo, { whaleId: e.whale!.id, script });
     this.scene.pause();
   }
 
@@ -1238,7 +1255,22 @@ export class BoatScene extends Phaser.Scene {
   private async endTrip() {
     if (this.ending) return;
     this.ending = true;
+    const trip = finishTrip();
     await this.ui.dialog([{ speaker: 'CAPTAIN', text: "And we're back at Cap Sante! Thanks for riding with us, folks." }]);
+    if (trip === GIFT_TRIP) {
+      // The surprise: the last curated trip ends with Sam's Christmas present.
+      const pa = '📢 CAPTAIN (on the PA)';
+      await this.ui.dialog([
+        { speaker: pa, text: 'Actually, folks, hang on a second. One more announcement before you head ashore.' },
+        { speaker: pa, text: 'Our naturalist Sam found every whale, answered every question, and laughed at most of my puns. Mostly.' },
+        { speaker: pa, text: "Somebody left a little something for her in the wheelhouse. Sam, come on up! Everybody, a big hand for Sam!" },
+      ]);
+      this.ui.toast('🎉 The whole boat cheers!');
+      await new Promise((r) => this.time.delayedCall(1200, r));
+      this.scene.stop(SCENES.UI);
+      this.scene.start(SCENES.Gift, { next: SCENES.Summary });
+      return;
+    }
     this.scene.stop(SCENES.UI);
     this.scene.start(SCENES.Summary);
   }

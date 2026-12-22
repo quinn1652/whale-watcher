@@ -3,6 +3,8 @@ import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { GameState } from '../state/GameState';
 import { hint } from '../ui/touch';
+import { giftUnlocked } from '../state/save';
+import { makeButton } from '../ui/widgets';
 
 export class TitleScene extends Phaser.Scene {
   private sea!: Phaser.GameObjects.TileSprite;
@@ -27,7 +29,17 @@ export class TitleScene extends Phaser.Scene {
     this.tweens.add({ targets: start, alpha: 0.2, yoyo: true, repeat: -1, duration: 600 });
 
     let started = false;
-    const go = () => {
+    // Once the gift is unlocked, it can be opened again from here (it asks the question again).
+    let giftButton: Phaser.GameObjects.Container | null = null;
+    if (giftUnlocked()) {
+      giftButton = makeButton(this, width - 130, 40, '🎁 Your gift', () => {
+        if (started) return;
+        started = true;
+        this.scene.start(SCENES.Gift, { next: SCENES.Title });
+      }, 220).setName('gift-button');
+    }
+    const go = (p?: Phaser.Input.Pointer) => {
+      if (giftButton && p && giftButton.getBounds().contains(p.worldX, p.worldY)) return;
       if (started) return;
       started = true;
       GameState.reset();

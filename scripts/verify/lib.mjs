@@ -25,10 +25,21 @@ export function check(ok, msg) {
  * Open a page on the dev server. Page errors / console errors are recorded as failures
  * (except missing-favicon 404s).
  * viewport defaults to the 960×540 design size; pass a MacBook-ish one to test scaling.
+ * opts: { fresh: true } keeps this device's save as it is; { gift } swaps in a test gift.
  */
-export async function openPage(browser, base, query, viewport = { width: 960, height: 540 }) {
+export async function openPage(browser, base, query, viewport = { width: 960, height: 540 }, opts = {}) {
   const page = await browser.newPage();
   await page.setViewport(viewport);
+  // Every check shares one browser profile, so this device's save (trips done) carries over.
+  // By default the device is a veteran: no curated trips, no gift. `fresh: true` leaves the
+  // save alone (the gift check manages it); `gift` swaps in a test-sealed gift.
+  if (!opts.fresh) {
+    await page.evaluateOnNewDocument(() => {
+      localStorage.setItem('ww-trips-done', '100');
+      localStorage.removeItem('ww-gift-unlocked');
+    });
+  }
+  if (opts.gift) await page.evaluateOnNewDocument((g) => { window.__giftOverride = g; }, opts.gift);
   page.on('pageerror', (e) => check(false, `page error: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error' && !/404/.test(m.text())) check(false, `console error: ${m.text()}`);

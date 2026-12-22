@@ -10,13 +10,16 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "verify": "node scripts/verify/run.mjs",
-    "map:data": "node scripts/map/build-coastline.mjs"
+    "map:data": "node scripts/map/build-coastline.mjs",
+    "gift:seal": "node scripts/gift/seal.mjs"
   },
   "dependencies": {
     "@fontsource/press-start-2p": "^5.3.1",
-    "phaser": "^4.3.0"
+    "phaser": "^4.3.0",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
+    "@types/qrcode": "^1.5.6",
     "puppeteer-core": "^26.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4"

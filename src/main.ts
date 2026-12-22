@@ -9,6 +9,7 @@ import { ChartScene } from './scenes/ChartScene';
 import { PhotoScene } from './scenes/PhotoScene';
 import { IdentifyScene } from './scenes/IdentifyScene';
 import { SummaryScene } from './scenes/SummaryScene';
+import { GiftScene } from './scenes/GiftScene';
 import { TouchScene } from './scenes/TouchScene';
 import { touch } from './ui/touch';
 
@@ -48,7 +49,7 @@ const game = new Phaser.Game({
   scale: DPR === 1 ? { mode: Phaser.Scale.RESIZE } : { mode: Phaser.Scale.NONE, zoom: 1 / DPR },
   // Order matters: later scenes render on top (UI over Boat, Photo/Identify over UI).
   // The touch controls (phones only) go last so they're on top of everything.
-  scene: [BootScene, TitleScene, BoatScene, UIScene, ChartScene, PhotoScene, IdentifyScene, SummaryScene, TouchScene],
+  scene: [BootScene, TitleScene, BoatScene, UIScene, ChartScene, PhotoScene, IdentifyScene, SummaryScene, GiftScene, TouchScene],
 });
 
 // Phaser checks the page size every half second; on phones, re-measure right away when the

@@ -76,5 +76,6 @@ export const SCENES = {
   Photo: 'Photo',
   Identify: 'Identify',
   Summary: 'Summary',
+  Gift: 'Gift',
   Touch: 'Touch',
 } as const;

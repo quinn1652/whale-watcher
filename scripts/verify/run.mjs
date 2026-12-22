@@ -32,6 +32,7 @@ const CHECKS = {
   startup: checks.startup,
   touch: checks.touch,
   mobile: checks.mobile,
+  gift: checks.gift,
 };
 
 const args = process.argv.slice(2);

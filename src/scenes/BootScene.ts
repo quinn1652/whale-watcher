@@ -4,6 +4,7 @@ import { generatePlaceholderArt } from '../art/pixelArt';
 import { makeChartTexture } from '../art/chartArt';
 import { HAND_DRAWN } from '../art/handDrawn';
 import { GameState } from '../state/GameState';
+import { resetSave, setTripsDone } from '../state/save';
 
 /**
  * Loads (or generates) all assets.
@@ -36,7 +37,11 @@ export class BootScene extends Phaser.Scene {
     //   http://localhost:8080/?scene=Boat
     //   http://localhost:8080/?scene=Photo&whaleId=J27
     //   http://localhost:8080/?scene=Identify&whaleId=T65A&quality=0.4
+    //   http://localhost:8080/?scene=Boat&trip=5   (the gift trip)
     const params = new URLSearchParams(window.location.search);
+    // Dev: ?resetSave forgets this device's trips; ?trip=5 makes the next trip curated trip 5.
+    if (import.meta.env.DEV && params.has('resetSave')) resetSave();
+    if (import.meta.env.DEV && params.has('trip')) setTripsDone(Number(params.get('trip')) - 1);
     const jump = import.meta.env.DEV ? params.get('scene') : null;
     if (jump) {
       GameState.reset();

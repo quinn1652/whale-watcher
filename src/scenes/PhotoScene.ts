@@ -10,6 +10,7 @@ import { singular, wildlifeKind, wildlifeTextures, type WildlifeKind } from '../
 import { canvasTexture } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
 import { toast } from '../ui/widgets';
+import type { ScriptedMove } from '../data/specialTrips';
 
 /**
  * PHOTO-ID (overlay launched from the boat rail; the BoatScene is paused underneath).
@@ -114,14 +115,19 @@ export class PhotoScene extends Phaser.Scene {
   private finished = false;
   private hunted = false;
   private startedAt = 0;
+  /** A curated trip: the subject's next surfacings, in order, and whether the group hunts. */
+  private scriptMoves: ScriptedMove[] = [];
+  private scriptHunt = false;
 
   constructor() {
     super(SCENES.Photo);
   }
 
-  create(data: { whaleId: string }) {
+  create(data: { whaleId: string; script?: { moves?: ScriptedMove[]; hunt?: boolean } }) {
     fitToDesign(this, { backdrop: PALETTE.seaDark });
     this.whale = getWhale(data.whaleId);
+    this.scriptMoves = [...(data.script?.moves ?? [])];
+    this.scriptHunt = !!data.script?.hunt;
     this.whales = [];
     this.critters = [];
     this.shotsLeft = SHOTS;
@@ -230,16 +236,19 @@ export class PhotoScene extends Phaser.Scene {
       const wave = this.waves++;
       this.whales.forEach((w, i) => {
         if (w.mode !== 'under') return;
-        if (!first && Math.random() > 0.85) return; // somebody's still down
+        const scripted = i === 0 && !first && this.scriptMoves.length > 0;
+        if (!first && !scripted && Math.random() > 0.85) return; // somebody's still down
         this.time.delayedCall(first && i === 0 ? 0 : Phaser.Math.Between(0, 1800), () => {
           // The very first surfacing of the subject is always a plain one (a fair first chance),
           // and a humpback subject always rolls a few times and flukes on the second wave.
-          const mode = first && i === 0 ? 'surface' : i === 0 && wave === 1 && w.fluke ? 'dive' : this.pickMode(w);
+          const mode = first && i === 0 ? 'surface'
+            : scripted ? this.scriptMoves.shift()!
+            : i === 0 && wave === 1 && w.fluke ? 'dive' : this.pickMode(w);
           this.surface(w, mode);
         });
       });
       // Hunting happens once in a while, partway through.
-      if (!this.hunted && this.time.now - this.startedAt > 12_000 && Math.random() < this.huntOdds()) this.time.delayedCall(2500, () => this.hunt());
+      if (!this.hunted && this.time.now - this.startedAt > 12_000 && (this.scriptHunt || Math.random() < this.huntOdds())) this.time.delayedCall(2500, () => this.hunt());
       this.scheduleWave(Phaser.Math.Between(7500, 10500));
     });
   }

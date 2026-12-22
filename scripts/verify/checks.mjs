@@ -1292,8 +1292,8 @@ export async function mobile(browser, base) {
       await shot(page, `mobile/${name}-${screen}`);
       for (const k of scenes) texts.push(...(await page.evaluate(`(${MEASURE})('${k}')`)).map((t) => ({ ...t, screen })));
     };
-    const visit = async (query, screen, scenes, setup, wait = 1500) => {
-      const page = await openPage(browser, base, query, phone);
+    const visit = async (query, screen, scenes, setup, wait = 1500, opts = {}) => {
+      const page = await openPage(browser, base, query, phone, opts);
       await sleep(wait);
       if (setup) {
         await page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); const ui = window.__game.scene.getScene('UI'); ${setup} })()`);
@@ -1317,6 +1317,11 @@ export async function mobile(browser, base) {
     await visit('?scene=Identify&whaleId=J27&quality=0.8', 'identify', ['Identify']);
     await visit('?scene=Identify&whaleId=BCY0324&quality=0.9&view=fluke', 'identify-fluke', ['Identify']);
     await visit('?scene=Summary', 'summary', ['Summary']);
+    // The Christmas gift: the question (with its answer box) and the opened gift.
+    const gift = { gift: await testGift() };
+    await visit('?scene=Gift', 'gift', ['Gift'], null, 1500, gift);
+    await visit('?scene=Gift', 'gift-open', ['Gift'], `const el = document.getElementById('gift-answer');
+      el.value = '${TEST_GIFT.answer}'; el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));`, 1500, gift);
 
     // Cut off: any text reaching past the screen edge (1 px slack for rounding).
     const cut = texts.filter((t) => t.x0 < -1 || t.y0 < -1 || t.x1 > vp.width + 1 || t.y1 > vp.height + 1);
@@ -1328,4 +1333,119 @@ export async function mobile(browser, base) {
     report[name] = { texts: texts.length, minPx: +minPx.toFixed(1) };
   }
   console.log(`  phones: ${JSON.stringify(report)}`);
+}
+
+// ---------------------------------------------------------------------------
+// The Christmas gift
+// ---------------------------------------------------------------------------
+
+/** A stand-in gift, sealed with the game's own crypto (fewer rounds, so tests are quick). */
+const TEST_GIFT = { question: 'What does the captain love more than puns?', answer: 'Test Answer', url: 'https://example.com/test-gift', message: 'A test gift message.' };
+let sealedTestGift = null;
+async function testGift() {
+  if (!sealedTestGift) {
+    const { sealGift } = await import('../../src/gift/crypto.ts');
+    sealedTestGift = await sealGift(TEST_GIFT.question, [TEST_GIFT.answer], JSON.stringify({ url: TEST_GIFT.url, message: TEST_GIFT.message }), 2000);
+  }
+  return sealedTestGift;
+}
+
+/**
+ * The first five trips on a device are curated, and the fifth ends with the gift. The gift link
+ * is only in the build encrypted; the right answer (in any case/spacing) opens it.
+ */
+export async function gift(browser, base) {
+  const { readFile } = await import('node:fs/promises');
+  const { execFileSync } = await import('node:child_process');
+  const { ROOT } = await import('./lib.mjs');
+
+  // Nothing readable in the repo.
+  const sealedSrc = await readFile(`${ROOT}/src/data/gift.ts`, 'utf8');
+  check(!/https?:\/\//.test(sealedSrc), 'the committed gift file has no plain link in it');
+  let ignored = false;
+  try { execFileSync('git', ['check-ignore', '-q', 'gift.local.json'], { cwd: ROOT }); ignored = true; } catch { /* not ignored */ }
+  check(ignored, 'gift.local.json (the real link and answers) is gitignored');
+
+  const sealed = await testGift();
+  const fresh = { fresh: true, gift: sealed };
+  const scene = (page, key, fn) => page.evaluate(`(() => { const s = window.__game.scene.getScene('${key}'); ${fn} })()`);
+  const active = (page) => page.evaluate(`window.__game.scene.getScenes(true).map((s) => s.sys.settings.key)`);
+  const quiet = `s.randomEvent = () => {}; s.maybeStroll = () => {}; s.scheduleRandomEvent = () => {};`;
+  /** Press Enter until `done()` (a dialog line at a time). */
+  const pressUntil = async (page, done, max = 12) => {
+    for (let i = 0; i < max && !(await done()); i++) { await page.keyboard.press('Enter'); await sleep(450); }
+    return done();
+  };
+
+  // Curated trips: the scripted whale is the first one spotted.
+  const scripted = [];
+  for (const n of [1, 2, 6]) {
+    const page = await openPage(browser, base, `?scene=Boat&resetSave&trip=${n}`, undefined, fresh);
+    await sleep(1500);
+    const script = await scene(page, 'Boat', `${quiet} return s.script && { whaleId: s.script.whaleId, species: s.script.species, hunt: !!s.script.hunt };`);
+    let met = null, hunted = null;
+    if (script) {
+      await scene(page, 'Boat', `s.whalesOut = { species: '${script.species}', expiresAt: 9999 }; s.spotted(100, 100); return null;`);
+      await pressUntil(page, () => scene(page, 'Boat', 'return !!s.encounter;'));
+      met = await scene(page, 'Boat', 'return s.encounter?.whale?.id ?? null;');
+      if (script.hunt) {
+        await scene(page, 'Boat', 's.openCamera(); return null;');
+        for (let i = 0; i < 40 && !hunted; i++) { await sleep(1000); hunted = await scene(page, 'Photo', 'return s.hunted;'); }
+      }
+    }
+    scripted.push({ n, script: script?.whaleId ?? null, met, hunted });
+    await page.close();
+  }
+  const [t1, t2, t6] = scripted;
+  check(t1.script === 'J35' && t1.met === 'J35', `trip 1's first sighting is J35 (${JSON.stringify(t1)})`);
+  check(t2.script === 'T65A' && t2.met === 'T65A' && t2.hunted === true, `trip 2: the T65As, and they hunt (${JSON.stringify(t2)})`);
+  check(t6.script === null, `trip 6 is random again (${JSON.stringify(t6)})`);
+
+  // The 4th trip ends normally.
+  let page = await openPage(browser, base, '?scene=Boat&resetSave&trip=4', undefined, fresh);
+  await sleep(1500);
+  await scene(page, 'Boat', `${quiet} s.endTrip(); return null;`);
+  const fourth = await pressUntil(page, async () => (await active(page)).includes('Summary'));
+  check(fourth && !(await active(page)).includes('Gift'), 'the 4th trip ends in the trip report, no gift');
+  await page.close();
+
+  // The 5th trip ends with the captain's surprise and the gift.
+  page = await openPage(browser, base, '?scene=Boat&resetSave&trip=5', undefined, fresh);
+  await sleep(1500);
+  await scene(page, 'Boat', `${quiet} s.endTrip(); return null;`);
+  const surprised = await pressUntil(page, async () => (await active(page)).includes('Gift'), 16);
+  await sleep(800);
+  const q = await scene(page, 'Gift', `return { state: s.state, input: !!document.getElementById('gift-answer') };`);
+  check(surprised && q.state === 'question' && q.input, `the 5th trip ends with the gift question (${JSON.stringify(q)})`);
+  await shot(page, 'gift-question');
+
+  await page.focus('#gift-answer');
+  await page.keyboard.type('the seals');
+  await page.keyboard.press('Enter');
+  let st = null;
+  for (let i = 0; i < 20 && st?.state !== 'wrong'; i++) { await sleep(200); st = await scene(page, 'Gift', 'return { state: s.state, url: s.url };'); }
+  check(st.state === 'wrong' && st.url === null, `a wrong answer doesn't open it (${JSON.stringify(st)})`);
+  await shot(page, 'gift-wrong');
+
+  await page.evaluate(`document.getElementById('gift-answer').value = ''`);
+  await page.focus('#gift-answer');
+  await page.keyboard.type('  test ANSWER! ');
+  await page.keyboard.press('Enter');
+  for (let i = 0; i < 25 && st?.state !== 'open'; i++) { await sleep(200); st = await scene(page, 'Gift', `return { state: s.state, url: s.url, qr: !!s.children.getByName('gift-qr'), input: !!document.getElementById('gift-answer') };`); }
+  await sleep(500);
+  st = await scene(page, 'Gift', `return { state: s.state, url: s.url, qr: !!s.children.getByName('gift-qr'), input: !!document.getElementById('gift-answer') };`);
+  check(st.state === 'open' && st.url === TEST_GIFT.url && st.qr && !st.input, `the right answer (any case or spacing) opens the gift, with its QR code (${JSON.stringify(st)})`);
+  await shot(page, 'gift-open');
+  const saved = await page.evaluate(`({ trips: localStorage.getItem('ww-trips-done'), gift: localStorage.getItem('ww-gift-unlocked'), all: JSON.stringify(localStorage) })`);
+  check(saved.trips === '5' && saved.gift === '1' && !saved.all.includes('example.com'), `the save has the trip count and an unlocked flag, never the link (${JSON.stringify({ trips: saved.trips, gift: saved.gift })})`);
+  await page.close();
+
+  // Afterwards the title screen has a gift button.
+  page = await openPage(browser, base, '', undefined, fresh);
+  await sleep(1500);
+  const button = await scene(page, 'Title', `return !!s.children.getByName('gift-button');`);
+  check(button, 'the title screen offers the gift again once it is unlocked');
+  await shot(page, 'gift-title');
+  await page.evaluate(`localStorage.clear()`);
+  await page.close();
 }
