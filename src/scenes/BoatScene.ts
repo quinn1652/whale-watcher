@@ -151,7 +151,7 @@ const MINI_GAMES: Record<MiniGameKind, MiniGameDef> = {
     result: (n) => n === 0 ? 'Zero blankets. The guests will be telling this story for years.'
       : n < 5 ? `${n} blanket${n === 1 ? '' : 's'} delivered. Somewhere, someone is still shivering.`
       : n < 10 ? `${n} blankets delivered! The cabin is officially cozy.`
-      : `${n} blankets!! You are a blanket legend. The captain is impressed.`,
+      : `${n} blankets!! You are a blanket legend. Tyson is impressed.`,
     log: (n) => `Blanket run: ${n} cozy guest${n === 1 ? '' : 's'}`,
   },
   binoculars: {
@@ -170,7 +170,7 @@ const MINI_GAMES: Record<MiniGameKind, MiniGameDef> = {
     result: (n) => n === 0 ? 'Zero binoculars. Everyone is squinting. Somebody is using a paper towel tube.'
       : n < 5 ? `${n} pair${n === 1 ? '' : 's'} handed out. The rest are sharing, badly.`
       : n < 10 ? `${n} pairs handed out! The whole boat is scanning the horizon.`
-      : `${n} pairs!! A boat full of naturalists. The captain is impressed.`,
+      : `${n} pairs!! A boat full of naturalists. Tyson is impressed.`,
     log: (n) => `Binocular rush: ${n} pair${n === 1 ? '' : 's'} handed out`,
   },
 };
@@ -488,7 +488,7 @@ export class BoatScene extends Phaser.Scene {
     const list: Interactable[] = [];
     const bx = tileX(SPOTS.binoculars.x), by = tileY(SPOTS.binoculars.y);
     list.push({ label: 'Scan for whales', x: bx, y: by, action: () => this.setBinoculars(true) });
-    list.push({ label: 'Chat with the captain', x: this.captain.x, y: this.captain.y, action: () => this.captainPun(false) });
+    list.push({ label: 'Chat with Tyson', x: this.captain.x, y: this.captain.y, action: () => this.captainPun(false) });
 
     if (this.headDirty) {
       list.push({ label: 'Scrub the head', x: tileX(SPOTS.toilet.x), y: tileY(SPOTS.toilet.y), holdMs: 2000, action: () => this.cleanHead() });
@@ -878,7 +878,7 @@ export class BoatScene extends Phaser.Scene {
 
   private async captainPun(onPA: boolean) {
     const pun = nextPun();
-    const speaker = onPA ? '📢 CAPTAIN (on the PA)' : 'CAPTAIN';
+    const speaker = onPA ? '📢 TYSON (on the PA)' : 'TYSON';
     const R = Phaser.Utils.Array.GetRandom;
     const pick = await this.ui.dialog([{ speaker, text: pun }], [R(PUN_CHUCKLES), R(PUN_GROANS), 'Pun back!']);
     if (pick === 0) { GameState.addMorale(5); }
@@ -890,11 +890,11 @@ export class BoatScene extends Phaser.Scene {
       if (star) {
         GameState.stars += 1;
         GameState.punStarAt = GameState.minutes;
-        GameState.log.push('Out-punned the captain ⭐');
+        GameState.log.push('Out-punned Tyson ⭐');
       }
       await this.ui.dialog([
         { speaker: 'SAM', text: nextComeback() },
-        { speaker: 'CAPTAIN', text: star ? `${nextReply()}\n\n⭐ sass star!` : nextReply(), starBurst: star },
+        { speaker: 'TYSON', text: star ? `${nextReply()}\n\n⭐ sass star!` : nextReply(), starBurst: star },
       ]);
     }
   }
@@ -956,7 +956,7 @@ export class BoatScene extends Phaser.Scene {
     GameState.addHappiness(8);
     await this.ui.dialog([
       { speaker: 'SAM (on the PA)', text: `Blow! Whales at ${hour} o'clock, folks!` },
-      { speaker: 'CAPTAIN', text: `Nice spot, Sam. Slowing down — we'll keep our distance and let them come by on the ${side} side.` },
+      { speaker: 'TYSON', text: `Nice spot, Sam. Slowing down — we'll keep our distance and let them come by on the ${side} side.` },
     ]);
     const curated = this.script && !this.scriptSpotted && species === this.script.species ? this.script : null;
     if (curated) this.scriptSpotted = true;
@@ -1256,10 +1256,10 @@ export class BoatScene extends Phaser.Scene {
     if (this.ending) return;
     this.ending = true;
     const trip = finishTrip();
-    await this.ui.dialog([{ speaker: 'CAPTAIN', text: "And we're back at Cap Sante! Thanks for riding with us, folks." }]);
+    await this.ui.dialog([{ speaker: 'TYSON', text: "And we're back at Cap Sante! Thanks for riding with us, folks." }]);
     if (trip === GIFT_TRIP) {
       // The surprise: the last curated trip ends with Sam's Christmas present.
-      const pa = '📢 CAPTAIN (on the PA)';
+      const pa = '📢 TYSON (on the PA)';
       await this.ui.dialog([
         { speaker: pa, text: 'Actually, folks, hang on a second. One more announcement before you head ashore.' },
         { speaker: pa, text: 'Our naturalist Sam found every whale, answered every question, and laughed at most of my puns. Mostly.' },

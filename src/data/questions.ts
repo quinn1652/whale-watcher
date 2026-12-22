@@ -41,7 +41,7 @@ export const QUESTIONS: PassengerQuestion[] = [
     asker: 'Influencer filming a reel',
     question: 'When do they turn the whales on?',
     correct: { text: "They're wild animals. We never know exactly when they'll surface. That's the magic!", reaction: '"Omg wild!" (Posted.)' },
-    sassy: { text: "The captain has a remote. They're animatronic, like at Disneyland.", reaction: 'They ask to see the remote. The captain plays along.' },
+    sassy: { text: "Tyson has a remote. They're animatronic, like at Disneyland.", reaction: 'They ask to see the remote. Tyson plays along.' },
   },
   {
     asker: 'Couple from Ohio',
@@ -77,7 +77,7 @@ export const QUESTIONS: PassengerQuestion[] = [
     asker: 'Guy doing a little dance',
     question: "Where's the bathroom??",
     correct: { text: "On a boat it's called the head! Inside the cabin, toward the back.", reaction: 'He speed-walks to the stern. Godspeed.' },
-    sassy: { text: 'Just use the ocean. Everybody does.', reaction: 'The captain hears this over the radio. The captain is not amused.' },
+    sassy: { text: 'Just use the ocean. Everybody does.', reaction: 'Tyson hears this over the radio. Tyson is not amused.' },
   },
   {
     asker: 'Man squinting at the shoreline',
@@ -143,7 +143,7 @@ export const QUESTIONS: PassengerQuestion[] = [
     asker: 'Man covering his nose',
     question: 'Ugh, what is that SMELL?',
     correct: { text: 'Whale breath! A blow is a big exhale from the lungs, and it smells like old fish.', reaction: 'He is horrified. He is also delighted.' },
-    sassy: { text: "That's the captain's lunch.", reaction: 'The captain hears this over the radio. The captain is wounded.' },
+    sassy: { text: "That's Tyson's lunch.", reaction: 'Tyson hears this over the radio. Tyson is wounded.' },
   },
   {
     asker: 'Student in a university sweatshirt',

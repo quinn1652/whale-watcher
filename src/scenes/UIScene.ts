@@ -92,7 +92,7 @@ export class UIScene extends Phaser.Scene {
     const where = hint(`NEAR ${name}`, name.replace(/ \(.*\)$/, '').replace(/,.*$/, ''));
     const gap = hint('   ', '  ');
     this.hudText.setText(
-      [`${hrs}:${mins} LEFT`, where, `GUESTS ${GameState.passengerHappiness}`, `CAPT ${GameState.captainMorale}`, `PTS ${GameState.score}${GameState.stars ? ` ⭐${GameState.stars}` : ''}`].join(gap),
+      [`${hrs}:${mins} LEFT`, where, `GUESTS ${GameState.passengerHappiness}`, `TYSON ${GameState.captainMorale}`, `PTS ${GameState.score}${GameState.stars ? ` ⭐${GameState.stars}` : ''}`].join(gap),
     );
     this.updateMinimap();
   }

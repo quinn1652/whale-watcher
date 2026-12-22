@@ -154,13 +154,32 @@ export interface CharLook {
   capColor?: string;
   freckles?: boolean;
   beard?: boolean;
+  /** A full, bushy beard (instead of a trim one). */
+  fullBeard?: boolean;
+  /** A long beard that hangs down onto the chest (implies a full beard). */
+  longBeard?: boolean;
+  sunglasses?: boolean;
+  /** Long hair pulled back under the cap, hanging down the back. */
+  ponytail?: boolean;
+  /** Cap without the white badge on the front. */
+  plainCap?: boolean;
+  /** Snow bibs up to the chest in the pants color, and suspenders in this color. */
+  bibs?: boolean;
+  suspenders?: string;
 }
 
 export const SAM_LOOK: CharLook = {
   hair: '#d2552b', skin: '#f6d2b8', top: '#2a6db0', pants: '#2d3440', hairStyle: 'long', freckles: true,
 };
+/** Colin: dark ball cap, big beard, plum fleece, gray suspenders over black snow bibs. */
+export const COLIN_LOOK: CharLook = {
+  hair: '#3a281e', skin: '#f1cdb2', top: '#5b3240', pants: '#1c1f26', hairStyle: 'cap', capColor: '#3e4249',
+  beard: true, fullBeard: true, plainCap: true, bibs: true, suspenders: '#8c949c',
+};
+/** The captain, Tyson: navy cap and shades, a long ginger beard, hair pulled back, navy crew shirt. */
 export const CAPTAIN_LOOK: CharLook = {
-  hair: '#8a8f96', skin: '#e9c2a0', top: '#eef0f2', pants: '#1f2a44', hairStyle: 'cap', capColor: '#1f2a44', beard: true,
+  hair: '#c4732f', skin: '#f0c6a6', top: '#2b4a8a', pants: '#2a2f3a', hairStyle: 'cap', capColor: '#1d2433',
+  beard: true, fullBeard: true, longBeard: true, sunglasses: true, ponytail: true, plainCap: true,
 };
 
 const GUEST_TOPS = ['#c0392b', '#27ae60', '#f39c12', '#8e44ad', '#16a085', '#e67e22', '#2c3e50', '#d35400'];
@@ -205,6 +224,19 @@ function drawCharacter(ctx: Ctx, ox: number, dir: Dir, step: number, L: CharLook
     p(top[3], 10, 22, 4, 1); p(top[3], 18, 22, 4, 1); // collar highlight
   }
   if (dir === 'up') p(top[1], 10, 30, 12, 1); // back seam
+  if (L.bibs) {
+    // Snow bibs: the pants come up to the chest, with a bib panel in front.
+    shadedRect(ctx, ox + 9, 30, 14, 5, pants);
+    if (dir === 'down') shadedRect(ctx, ox + 11, 28, 10, 3, pants);
+    if (dir === 'side') shadedRect(ctx, ox + 16, 27, 7, 4, pants);
+  }
+  if (L.suspenders) {
+    const sus = ramp(L.suspenders, 3, 0.35);
+    // Straight down the front into the bib, and down the back.
+    if (dir === 'down') { p(sus[1], 11, 22, 2, 7); p(sus[1], 19, 22, 2, 7); p(sus[2], 11, 22, 1, 7); p(sus[2], 19, 22, 1, 7); }
+    else if (dir === 'up') { p(sus[1], 11, 22, 2, 9); p(sus[1], 19, 22, 2, 9); }
+    else p(sus[1], 18, 22, 2, 9);
+  }
   // arms
   if (dir === 'side') {
     const sw = step ? 1 : -1;
@@ -229,13 +261,35 @@ function drawCharacter(ctx: Ctx, ox: number, dir: Dir, step: number, L: CharLook
     p(skin[1], 15, 16, 2, 1); // nose
     p('#b5524a', 14, 19, 4, 1);
     if (L.freckles) for (const [fx, fy] of [[10, 16], [12, 17], [11, 18], [13, 16], [19, 16], [20, 18], [21, 16], [18, 17]]) p('#c0703f', fx, fy);
-    if (L.beard) { p(hair[1], 8, 16, 3, 6); p(hair[1], 21, 16, 3, 6); p(hair[1], 11, 20, 10, 2); p(hair[2], 12, 18, 8, 1); }
+    if (L.beard && L.longBeard) {
+      // A long beard: cheeks, mustache, and a big tapered beard hanging onto the chest.
+      p(hair[1], 8, 15, 3, 7); p(hair[1], 21, 15, 3, 7); p(hair[1], 10, 17, 12, 6);
+      p(hair[1], 10, 22, 12, 3); p(hair[1], 11, 25, 10, 2); p(hair[1], 12, 27, 8, 2); p(hair[0], 14, 29, 4, 1);
+      p(hair[2], 12, 17, 8, 1); p(hair[2], 9, 16, 1, 4); p(hair[2], 22, 16, 1, 4); p(hair[2], 13, 22, 2, 5); p(hair[3], 17, 21, 1, 4);
+      p(hair[0], 15, 24, 1, 4); // a strand line
+      p('#f4eee8', 14, 19, 4, 1); // grin
+    } else if (L.beard && L.fullBeard) {
+      // A big beard: cheeks to chin, a mustache, the smile showing through.
+      p(hair[1], 8, 15, 3, 7); p(hair[1], 21, 15, 3, 7); p(hair[1], 10, 18, 12, 5); p(hair[0], 11, 22, 10, 1);
+      p(hair[2], 12, 17, 8, 1); p(hair[2], 9, 16, 1, 4); p(hair[2], 22, 16, 1, 4);
+      p('#f4eee8', 14, 19, 4, 1); // grin
+    } else if (L.beard) { p(hair[1], 8, 16, 3, 6); p(hair[1], 21, 16, 3, 6); p(hair[1], 11, 20, 10, 2); p(hair[2], 12, 18, 8, 1); }
   } else if (dir === 'side') {
     p('#20232a', 19, 13, 2, 3); p('#ffffff', 20, 13);
     p(skin[2], 24, 15, 1, 2); // nose
     p('#b5524a', 20, 19, 3, 1);
     if (L.freckles) for (const [fx, fy] of [[18, 17], [20, 16], [21, 17], [19, 18]]) p('#c0703f', fx, fy);
-    if (L.beard) { p(hair[1], 15, 18, 9, 4); p(hair[2], 16, 18, 4, 1); p('#b5524a', 20, 19, 3, 1); }
+    if (L.beard && L.longBeard) {
+      p(hair[1], 13, 16, 11, 6); p(hair[1], 15, 22, 9, 3); p(hair[1], 16, 25, 7, 2); p(hair[1], 17, 27, 5, 2);
+      p(hair[2], 17, 17, 6, 1); p(hair[2], 18, 22, 2, 5); p('#f4eee8', 20, 19, 3, 1);
+    } else if (L.beard && L.fullBeard) { p(hair[1], 13, 16, 11, 6); p(hair[0], 14, 22, 9, 1); p(hair[2], 17, 17, 6, 1); p('#f4eee8', 20, 19, 3, 1); }
+    else if (L.beard) { p(hair[1], 15, 18, 9, 4); p(hair[2], 16, 18, 4, 1); p('#b5524a', 20, 19, 3, 1); }
+  }
+
+  if (L.sunglasses) {
+    const lens = '#1a1c22', frame = '#5a3a22', glint = '#7f93a8';
+    if (dir === 'down') { p(frame, 9, 12, 14, 1); p(lens, 10, 13, 5, 3); p(lens, 17, 13, 5, 3); p(glint, 11, 13, 2, 1); p(glint, 18, 13, 2, 1); }
+    else if (dir === 'side') { p(frame, 15, 12, 9, 1); p(lens, 19, 13, 5, 3); p(glint, 20, 13, 2, 1); }
   }
 
   // hair / hats
@@ -281,13 +335,18 @@ function drawCharacter(ctx: Ctx, ox: number, dir: Dir, step: number, L: CharLook
       break;
     case 'cap': {
       const cap = ramp(L.capColor ?? '#333333', 4, 0.5);
-      if (dir === 'up') { hairShape(8, 9, 16, 11, { r: 0, jag: 1 }); shadedRect(ctx, ox + 7, 3, 18, 8, cap, 4); }
+      if (dir === 'up') {
+        hairShape(8, 9, 16, 11, { r: 0, jag: 1 });
+        if (L.ponytail) hairShape(13, 16, 6, 15, { r: 0, jag: 2, v: 3 });
+        shadedRect(ctx, ox + 7, 3, 18, 8, cap, 4);
+      }
       else if (dir === 'down') {
         hairShape(8, 10, 2, 5, { r: 0 }); hairShape(22, 10, 2, 5, { r: 0 });
         shadedRect(ctx, ox + 7, 2, 18, 8, cap, 4); p(cap[1], 6, 10, 20, 2);
-        p('#f4f4f4', 14, 4, 4, 3); // badge
+        if (!L.plainCap) p('#f4f4f4', 14, 4, 4, 3); // badge
       } else {
         hairShape(10, 9, 5, 6, { r: 0, jag: 1 });
+        if (L.ponytail) hairShape(7, 9, 4, 18, { r: 0, jag: 2 });
         shadedRect(ctx, ox + 9, 2, 16, 8, cap, 4); p(cap[1], 20, 9, 7, 2);
       }
       break;
@@ -534,6 +593,7 @@ export function generatePlaceholderArt(scene: Phaser.Scene) {
   canvasTexture(scene, 'tiles', TILE * TILE_COUNT, TILE, drawTiles);
   makeCharacter(scene, 'sam', SAM_LOOK, 100);
   makeCharacter(scene, 'captain', CAPTAIN_LOOK, 200);
+  makeCharacter(scene, 'colin', COLIN_LOOK, 250);
   for (let i = 0; i < GUEST_COUNT; i++) {
     makeCharacter(scene, `guest${i}`, {
       hair: GUEST_HAIR[i % GUEST_HAIR.length],

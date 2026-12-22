@@ -1,11 +1,11 @@
-// The captain's puns. Replace/extend with the captain's actual worst material.
+// Tyson's (the captain's) puns. Replace/extend with his actual worst material.
 export const PUNS: string[] = [
   "Whale, whale, whale... what do we have here?",
   "Everyone hold on to your hats — this trip is going to be a whale of a time!",
   "Those orcas are really making a splash. Their music? Orca-stral.",
   "I'd tell you a joke about sea lions, but I'm afraid you'd find it ar-ar-arguable.",
   "Don't be shellfish — share the binoculars!",
-  "Seal of approval from the captain on that sighting.",
+  "Seal of approval from Tyson on that sighting.",
   "Water you all looking at? Oh. Right. Whales.",
   "Porpoise-ly, I saved the best pun for last.",
   "Krill me now — that's the last of the coffee.",
@@ -36,11 +36,11 @@ export const PUNS: string[] = [
 
 /** Sam's comebacks when she chooses to pun back. */
 export const SAM_COMEBACKS: string[] = [
-  "Captain, I think you're just fishing for compliments.",
+  "Tyson, I think you're just fishing for compliments.",
   "That one was a little under-whale-ming.",
   "I'm not saying that pun was bad, but the harbor seals left.",
   "Orca-n we get back to the whales now?",
-  "Sea-riously, Captain?",
+  "Sea-riously, Tyson?",
   "That pun had a lot of porpoise and no point.",
   "Your puns are like the fog. Thick, and they never leave.",
   "Keep that up and the orcas will file a noise complaint.",
@@ -48,7 +48,7 @@ export const SAM_COMEBACKS: string[] = [
   "I'd laugh, but we've got three more hours and I can't encourage you.",
   "That landed like a breaching humpback. Loud, wet, and everybody saw it.",
   "Was that a joke or the foghorn? Hard to tell.",
-  "Captain, with all due respect: bilge.",
+  "Tyson, with all due respect: bilge.",
 ];
 
 /** The captain, after Sam puns back. */

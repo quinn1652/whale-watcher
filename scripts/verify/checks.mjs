@@ -220,7 +220,7 @@ export async function dialog(browser, base) {
   const again = await state();
   // (E just moves the comeback on to the captain's reply instead of starting a new pun, which
   // would bring back the "Pun back!" choice.)
-  const reply = again.texts.includes('CAPTAIN') && !again.texts.includes('Pun back!');
+  const reply = again.texts.includes('TYSON') && !again.texts.includes('Pun back!');
   check(comeback.busy && comeback.open === 1 && comeback.texts.includes('SAM') && again.open === 1 && reply,
     `a "Pun back!" comeback keeps the UI busy; E moves it on instead of stacking a new dialog (${JSON.stringify({ busy: comeback.busy, open: [comeback.open, again.open], reply })})`);
   // Finish the comeback; then the UI frees up.
@@ -1183,7 +1183,7 @@ export async function touch(browser, base) {
   await ts.tap(ui.x, ui.y);
   await sleep(500);
   const busy = await page.evaluate(`window.__game.scene.getScene('UI').busy`);
-  check(label === 'Chat with the captain' && busy, `the button shows and does the interaction (${JSON.stringify({ label, busy })})`);
+  check(label === 'Chat with Tyson' && busy, `the button shows and does the interaction (${JSON.stringify({ label, busy })})`);
   await shot(page, 'touch-captain');
   await page.close();
 
@@ -1489,5 +1489,31 @@ export async function gift(browser, base) {
   check(button, 'the title screen offers the gift again once it is unlocked');
   await shot(page, 'gift-title');
   await page.evaluate(`localStorage.clear()`);
+  await page.close();
+}
+
+/** Sam, Colin and the captain (all six frames) at 4x, to eyeball: .shots/characters.png */
+export async function characters(browser, base) {
+  const page = await openPage(browser, base, '', { width: 1200, height: 760 });
+  await sleep(1500);
+  const keys = await page.evaluate(() => {
+    const game = window.__game;
+    const keys = ['sam', 'colin', 'captain'].filter((k) => game.textures.exists(k));
+    const zoom = 4, gap = 16;
+    const sheets = keys.map((k) => game.textures.get(k).getSourceImage());
+    const out = document.createElement('canvas');
+    out.width = sheets[0].width * zoom;
+    out.height = sheets.length * (sheets[0].height * zoom + gap);
+    const c = out.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    sheets.forEach((src, i) => c.drawImage(src, 0, i * (src.height * zoom + gap), src.width * zoom, src.height * zoom));
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:1000;background:#9fb8c6;padding:8px';
+    wrap.append(out);
+    document.body.append(wrap);
+    return keys;
+  });
+  check(keys.includes('colin'), `Colin's sheet exists (${keys.join(', ')})`);
+  await shot(page, 'characters');
   await page.close();
 }

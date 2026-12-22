@@ -24,7 +24,7 @@ export class SummaryScene extends Phaser.Scene {
       `SASS STARS: ${GameState.stars ? '⭐'.repeat(GameState.stars) : 'none (so professional!)'}`,
       `WHALES ID'D: ${ids.length ? ids.join(', ') : 'none (it happens!)'}`,
       `GUEST HAPPINESS: ${GameState.passengerHappiness}/100`,
-      `CAPTAIN MORALE: ${GameState.captainMorale}/100`,
+      `TYSON'S MORALE: ${GameState.captainMorale}/100`,
       '',
       ...GameState.log.slice(-8).map((l) => `- ${l}`),
     ];
