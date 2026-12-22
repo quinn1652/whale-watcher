@@ -102,6 +102,9 @@ per-pixel noise to new art. Use more ramp steps (`blendRamp`) when a big gradien
 - The boat world uses `ART_SCALE` = 2 (32px tiles, 32×48 characters).
 - Close-ups are painted at art resolution and shown at `setScale(CLOSEUP_PX)`, with positions
   snapped to that grid.
+  Exception: the Identify photo and ID cards are painted at screen sharpness (`density` in
+  IdentifyScene, up to 4x the art pixel) so fin nicks and saddles are easy to compare; only the
+  whale is sharp, the sky and sea stay chunky (`detail` in `paintIdView` / `paintPhoto`).
 - Character sheets use frames `down0 down1 up0 up1 side0 side1`, with the side frames facing right.
 - Whales in Photo and Identify are drawn from each whale's `FinFeatures`. A photo shows one ID
   view (`side` fin + saddle, `eye` patch from a spy-hop, or a humpback `fluke`), and the ID

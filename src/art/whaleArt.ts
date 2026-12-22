@@ -756,12 +756,37 @@ export function flukeTexture(scene: Phaser.Scene, id: string, p: FlukePattern, s
  * in the ID guide and for every card, so the player compares like with like.
  * `zoom` scales the subject (1 = sized to fit the box).
  */
-export function paintIdView(ctx: Ctx, view: IdView, species: Species, f: FinFeatures, x: number, y: number, w: number, h: number, zoom = 1, seed = 5) {
+/**
+ * Sky down to the water line, sea below it, painted at 1/`detail` resolution and scaled up:
+ * the backdrop keeps the chunky art-pixel look (clouds, glints, islands at their usual size)
+ * when the subject is painted sharper.
+ */
+function paintBackdrop(ctx: Ctx, x: number, y: number, w: number, h: number, water: number, seed: number, detail: number) {
+  const k = Math.max(1, Math.round(detail));
+  if (k === 1) {
+    if (water > 0) paintSky(ctx, x, y, w, water, seed);
+    if (water < h) paintSea(ctx, x, y + water, w, h - water, seed + 1);
+    return;
+  }
+  const lw = Math.ceil(w / k), lh = Math.ceil(h / k), lwater = Math.round(water / k);
+  const low = document.createElement('canvas');
+  low.width = lw;
+  low.height = lh;
+  const l = low.getContext('2d')!;
+  if (lwater > 0) paintSky(l, 0, 0, lw, lwater, seed);
+  if (lwater < lh) paintSea(l, 0, lwater, lw, lh - lwater, seed + 1);
+  const smooth = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(low, 0, 0, lw, lh, x, y, lw * k, lh * k);
+  ctx.imageSmoothingEnabled = smooth;
+}
+
+/** `detail`: how many times finer than the boat-world art pixel the subject is painted (backdrop stays chunky). */
+export function paintIdView(ctx: Ctx, view: IdView, species: Species, f: FinFeatures, x: number, y: number, w: number, h: number, zoom = 1, seed = 5, detail = 1) {
   // The subject is painted on its own canvas first so its outline works, then laid over the sky.
   const { sub, water } = idSubject(view, species, f, w, h, zoom);
-  paintSky(ctx, x, y, w, water, seed);
+  paintBackdrop(ctx, x, y, w, h, water, seed, detail);
   ctx.drawImage(sub, 0, 0, w, water, x, y, w, water);
-  paintSea(ctx, x, y + water, w, h - water, seed + 1);
 }
 
 /**
@@ -834,7 +859,7 @@ export function shotFaults(s: PhotoShot): string[] {
  * Paint a photo as it was taken: the ID view, sunk by the timing, shifted by the aim, blurred
  * by motion, and at the resolution the distance left. Paints the whole w×h area at (x, y).
  */
-export function paintPhoto(ctx: Ctx, view: IdView, species: Species, f: FinFeatures, x: number, y: number, w: number, h: number, zoom: number, shot: PhotoShot, seed = 3) {
+export function paintPhoto(ctx: Ctx, view: IdView, species: Species, f: FinFeatures, x: number, y: number, w: number, h: number, zoom: number, shot: PhotoShot, seed = 3, detail = 1) {
   const pad = w;
   const { sub, water } = idSubject(view, species, f, w, h, zoom, pad);
   const shotC = document.createElement('canvas');
@@ -845,15 +870,15 @@ export function paintPhoto(ctx: Ctx, view: IdView, species: Species, f: FinFeatu
   // Aim: the subject moves the opposite way from where the viewfinder was.
   const sx = Math.round(-shot.fx * w * 0.55), sy = Math.round(-shot.fy * h * 0.35);
   const wl = Phaser.Math.Clamp(water + sy, 0, h);
-  if (wl > 0) paintSky(c, 0, 0, w, wl, seed);
-  if (wl < h) paintSea(c, 0, wl, w, h - wl, seed + 1);
+  paintBackdrop(c, 0, 0, w, h, wl, seed, detail);
   // Timing: the less it was out of the water, the more of it is below the water line.
   const sink = Math.round((1 - Phaser.Math.Clamp(shot.e, 0, 1)) * water);
   const show = water - sink;
   if (show > 0) {
     if (shot.blur) {
       c.globalAlpha = 0.35;
-      for (const d of [-4, 4]) c.drawImage(sub, 0, 0, sub.width, show, sx + d - pad, sy + sink, sub.width, show);
+      const smear = Math.max(2, Math.round(w / 48)); // the same blur at any resolution
+      for (const d of [-smear, smear]) c.drawImage(sub, 0, 0, sub.width, show, sx + d - pad, sy + sink, sub.width, show);
       c.globalAlpha = 1;
     }
     c.drawImage(sub, 0, 0, sub.width, show, sx - pad, sy + sink, sub.width, show);
@@ -876,9 +901,9 @@ export function paintPhoto(ctx: Ctx, view: IdView, species: Species, f: FinFeatu
 }
 
 /** Cached texture of one ID view (see paintIdView). */
-export function idViewTexture(scene: Phaser.Scene, id: string, view: IdView, species: Species, f: FinFeatures, w: number, h: number, zoom = 1) {
-  const key = `idview-${view}-${id}-${w}x${h}-${zoom}`;
-  if (!scene.textures.exists(key)) canvasTexture(scene, key, w, h, (ctx) => paintIdView(ctx, view, species, f, 0, 0, w, h, zoom));
+export function idViewTexture(scene: Phaser.Scene, id: string, view: IdView, species: Species, f: FinFeatures, w: number, h: number, zoom = 1, detail = 1) {
+  const key = `idview-${view}-${id}-${w}x${h}-${zoom}-${detail}`;
+  if (!scene.textures.exists(key)) canvasTexture(scene, key, w, h, (ctx) => paintIdView(ctx, view, species, f, 0, 0, w, h, zoom, 5, detail));
   return key;
 }
 

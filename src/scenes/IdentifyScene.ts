@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
-import { fitToDesign } from '../ui/fit';
+import { designZoom, fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { SPECIES_LABEL, VIEW_LABEL, getWhale, identifiable, viewFor, type IdView, type WhaleProfile } from '../data/whales';
 import { GROUPS, findWhale, groupMembers, mother, spokenId } from '../data/catalog';
-import { CLOSEUP_PX, idViewTexture, paintPhoto, shotFaults, shotFromQuality, type PhotoShot } from '../art/whaleArt';
+import { idViewTexture, paintPhoto, shotFaults, shotFromQuality, type PhotoShot } from '../art/whaleArt';
 import { canvasTexture } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
 import { makeButton } from '../ui/widgets';
@@ -63,6 +63,15 @@ export class IdentifyScene extends Phaser.Scene {
   /** Objects of the current step; cleared when the next step starts. */
   private stepObjects: Phaser.GameObjects.GameObject[] = [];
   private familyCorrect: boolean | null = null;
+  /**
+   * Texture pixels per design pixel for the photo and the ID cards. They're painted from the
+   * whales' data, so they can be as sharp as the screen: telling fins apart is the whole game.
+   */
+  density = 1;
+  /** How much finer than the boat-world art pixel (2 design px) that is. */
+  private get detail() {
+    return 2 * this.density;
+  }
   familyCards: { key: string; x: number; y: number }[] = [];
   whaleCards: { id: string; x: number; y: number }[] = [];
 
@@ -76,6 +85,7 @@ export class IdentifyScene extends Phaser.Scene {
     this.quality = data.quality;
     this.shot = data.shot ?? shotFromQuality(data.quality);
     this.view = viewFor(this.whale, data.view ?? (this.whale.features.fluke ? 'fluke' : 'side'));
+    this.density = Math.min(2, Math.max(1, Math.ceil(designZoom(this) - 0.01)));
     this.stepObjects = [];
     this.familyCorrect = null;
     this.familyCards = [];
@@ -84,6 +94,17 @@ export class IdentifyScene extends Phaser.Scene {
     this.drawPhoto();
     if (isOrca(this.whale) && isRealFamily(this.whale.catalog.group)) this.familyStep();
     else this.whaleStep();
+  }
+
+  /**
+   * A photo or card image `w`×`h` design px at (x, y), from a texture painted at `density`.
+   * Smooth filtering when the screen doesn't show it at a whole number of pixels per texel.
+   */
+  private sharpImage(x: number, y: number, key: string) {
+    const img = this.add.image(x, y, key).setOrigin(0).setScale(1 / this.density);
+    const ratio = designZoom(this) * img.scale;
+    if (Math.abs(ratio - Math.round(ratio)) > 0.01) img.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    return img;
   }
 
   /** Keep an object for the current step only. */
@@ -100,16 +121,15 @@ export class IdentifyScene extends Phaser.Scene {
   private drawPhoto() {
     const whale = this.whale, quality = this.quality;
     const px = 40, py = 70, pw = 380, ph = 260;
-    // The photo is painted at art resolution (same pixel size as the boat world) and scaled up.
-    const S = CLOSEUP_PX;
-    const aw = pw / S, ah = ph / S;
+    // Painted at screen sharpness (see `density`), not the chunky boat-world pixel size.
+    const aw = pw * this.density, ah = ph * this.density;
     if (this.textures.exists('id-photo')) this.textures.remove('id-photo');
     canvasTexture(this, 'id-photo', aw, ah, (ctx) => {
       const zoom = { side: 0.8, eye: 0.75, fluke: 0.95 }[this.view];
-      paintPhoto(ctx, this.view, whale.species, whale.features, 0, 0, aw, ah, zoom, this.shot);
+      paintPhoto(ctx, this.view, whale.species, whale.features, 0, 0, aw, ah, zoom, this.shot, 3, this.detail);
     });
     this.add.rectangle(px - 6, py - 6, pw + 12, ph + 12, 0xffffff).setOrigin(0);
-    this.add.image(px, py, 'id-photo').setOrigin(0).setScale(S);
+    this.sharpImage(px, py, 'id-photo');
     const q = this.add.text(px, py + ph + 10, `PHOTO QUALITY: ${Math.round(quality * 100)}%`, TEXT.body);
     const shows = this.add.text(px, q.y + q.height + 6, `SHOWS: ${VIEW_LABEL[this.view].toUpperCase()}`, { ...TEXT.body, fontSize: textPx(10) });
     const faults = shotFaults(this.shot);
@@ -133,12 +153,12 @@ export class IdentifyScene extends Phaser.Scene {
 
     // One row per family: its name on the left, two of its members' ID views on the right,
     // shown the same way as the photo so the marks can be compared.
-    const cw = GAME_WIDTH - PANEL_X - 20, ch = 100, tw = 70, th = 46;
+    const cw = GAME_WIDTH - PANEL_X - 20, ch = 100, tw = 140, th = 92;
     let answered = false;
     keys.forEach((key, i) => {
       const x = PANEL_X, y = 56 + i * (ch + 10);
       const bg = this.s(this.add.rectangle(x, y, cw, ch, 0xffffff).setOrigin(0).setStrokeStyle(3, PALETTE.uiAccent));
-      const textW = cw - 2 * (tw * CLOSEUP_PX + 6) - 20;
+      const textW = cw - 2 * (tw + 6) - 20;
       const name = this.s(this.add.text(x + 10, y + 8, key, { ...TEXT.dark, fontSize: textPx(14) }));
       this.s(this.add.text(x + 10, name.y + name.height + 4, familySubtitle(key, false), { ...TEXT.dark, fontSize: textPx(8), wordWrap: { width: textW } }));
 
@@ -147,8 +167,9 @@ export class IdentifyScene extends Phaser.Scene {
       if (key === actual) members = [this.whale, ...members.filter((m) => m.catalog !== this.whale.catalog)];
       const shown = (key === actual ? [members[0], ...Phaser.Utils.Array.Shuffle(members.slice(1))] : Phaser.Utils.Array.Shuffle([...members])).slice(0, 2);
       Phaser.Utils.Array.Shuffle(shown).forEach((m, j) => {
-        const ix = x + cw - (2 - j) * (tw * CLOSEUP_PX + 6) - 4;
-        this.s(this.add.image(ix, y + 4, idViewTexture(this, m.id, viewFor(m, this.view), m.species, m.features, tw, th)).setOrigin(0).setScale(CLOSEUP_PX));
+        const ix = x + cw - (2 - j) * (tw + 6) - 4;
+        const D = this.density;
+        this.s(this.sharpImage(ix, y + 4, idViewTexture(this, m.id, viewFor(m, this.view), m.species, m.features, tw * D, th * D, 1, this.detail)));
       });
 
       this.familyCards.push({ key, x: x + cw / 2, y: y + ch / 2 });
@@ -201,8 +222,9 @@ export class IdentifyScene extends Phaser.Scene {
       const cx = 470 + i * 160, cy = 70;
       const bg = this.s(this.add.rectangle(cx, cy, 145, 200, 0xffffff).setOrigin(0).setStrokeStyle(3, PALETTE.uiAccent));
       // Every card shows the same feature as the photo, like flipping to that page of the guide.
-      const key = idViewTexture(this, c.id, viewFor(c, this.view), c.species, c.features, 72, 70);
-      this.s(this.add.image(cx, cy, key).setOrigin(0).setScale(CLOSEUP_PX));
+      const D = this.density;
+      const key = idViewTexture(this, c.id, viewFor(c, this.view), c.species, c.features, 144 * D, 140 * D, 1, this.detail);
+      this.s(this.sharpImage(cx, cy, key));
       this.s(this.add.rectangle(cx + 4, cy + 140, 137, 2, PALETTE.uiAccent).setOrigin(0));
       this.s(this.add.text(cx + 72, cy + 160, c.id + (c.nickname ? `\n"${c.nickname}"` : ''), { ...TEXT.dark, fontSize: textPx(11), align: 'center' }).setOrigin(0.5));
       this.whaleCards.push({ id: c.id, x: cx + 72, y: cy + 100 });
