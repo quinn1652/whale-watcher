@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { menuMusic, pauseMusic, sfx } from '../audio/music';
+import { tripEndSound } from '../audio/music';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { GameState, type Highlight } from '../state/GameState';
@@ -30,11 +30,9 @@ export class SummaryScene extends Phaser.Scene {
 
   create() {
     fitToDesign(this, { backdrop: PALETTE.seaDark });
-    // The verdict, like the mini-games: the music stops for a cheer or an "uh-oh", then the
-    // chill menu song. A good trip: at least one whale ID'd and the guests still happy.
-    menuMusic(this);
-    pauseMusic(2500);
-    sfx(SummaryScene.goodTrip() ? 'yay' : 'uhoh');
+    // Back in port: the music fades for the verdict (a cheer or an "uh-oh").
+    // A good trip: at least one whale ID'd and the guests still happy.
+    tripEndSound(SummaryScene.goodTrip());
     const width = GAME_WIDTH, height = GAME_HEIGHT;
     this.enlarged = [];
     this.printObjs = [];

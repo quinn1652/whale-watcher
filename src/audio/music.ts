@@ -44,7 +44,6 @@ function melody(bars: string[]): Note[] {
 const CHORDS: Record<string, number[]> = {
   D: [2, 6, 9], Bm: [11, 2, 6], G: [7, 11, 2], A: [9, 1, 4], 'F#m': [6, 9, 1], E: [4, 8, 11],
   Em: [4, 7, 11], C: [0, 4, 7], Am: [9, 0, 4], B: [11, 3, 6],
-  Fmaj7: [5, 9, 0, 4], Em7: [4, 7, 11, 2], Dm7: [2, 5, 9, 0], Cmaj7: [0, 4, 7, 11], Am7: [9, 0, 4, 7], G6: [7, 11, 2, 4],
 };
 
 // Section A: bright and bouncy. Section B: climbs higher, the "epic" part.
@@ -96,49 +95,20 @@ const LEAD_Y = melody([
 const CHORDS_X = ['Em', 'Em', 'C', 'C', 'D', 'D', 'B', 'B', 'Em', 'Em', 'C', 'C', 'Am', 'Am', 'B', 'B'];
 const CHORDS_Y = ['Em', 'Em', 'C', 'C', 'D', 'D', 'B', 'B', 'Em', 'Em', 'C', 'C', 'Am', 'B', 'Em', 'Em'];
 
-// The menu song ("Low Tide"): slow and dreamy for the title, the manual, the chart, the pause
-// menu and the trip report. A soft triangle melody with room to breathe, a quiet rippling
-// arpeggio, and a long held bass, over 7th chords that drift down (Fmaj7, Em7, Dm7, Cmaj7).
-const LEAD_P = melody([
-  'A5:6 G5:2 E5:8',
-  '-:4 G5:2 B5:2 D6:8',
-  'C6:6 A5:2 F5:8',
-  'E5:4 G5:4 B5:8',
-  'A5:6 C6:2 E6:8',
-  'D6:4 B5:4 G5:8',
-  'F5:4 A5:4 C6:4 D6:4',
-  'B5:12 -:4',
-]);
-const LEAD_Q = melody([
-  'C6:8 B5:4 A5:4',
-  'G5:12 -:4',
-  'A5:4 C6:4 E6:4 C6:4',
-  'G5:12 -:4',
-  'E6:6 D6:2 C6:8',
-  'B5:6 A5:2 G5:8',
-  'A5:4 F5:4 D5:4 F5:4',
-  'E5:4 G5:4 D5:8',
-]);
-const bars = (...c: string[]) => c.flatMap((x) => [x, x]);
-const CHORDS_P = bars('Fmaj7', 'Em7', 'Dm7', 'Cmaj7', 'Fmaj7', 'Em7', 'Dm7', 'G6');
-const CHORDS_Q = bars('Am7', 'Em7', 'Fmaj7', 'Cmaj7', 'Am7', 'Em7', 'Dm7', 'G6');
-
 type Section = { lead: Note[]; chords: string[] };
 type Song = {
   step: number;
   sections: Section[];
-  /** 'smooth': held 25% pulse notes with vibrato. 'staccato': short 12.5% pulse notes. 'soft': a mellow triangle. */
-  lead: 'smooth' | 'staccato' | 'soft';
+  /** 'smooth': held 25% pulse notes with vibrato. 'staccato': short 12.5% pulse notes. */
+  lead: 'smooth' | 'staccato';
   /** 'octaves': bouncing 8ths. 'syncopated': hits on 1, the "and" of 1, and 2… (3-3-2). */
-  bass: 'octaves' | 'syncopated' | 'pad';
-  /** A quiet 8th-note arpeggio through the chord. */
-  arp?: boolean;
+  bass: 'octaves' | 'syncopated';
   /** Lead volume. */
   leadVol: number;
   hats: boolean;
 };
 const sixteenth = (bpm: number) => 60 / bpm / 4;
-export type SongName = 'trip' | 'minigame' | 'chill';
+export type SongName = 'trip' | 'minigame';
 const SONGS: Record<SongName, Song> = {
   /** "Salish Sea Sprint": A, A, B, B (about 53 s). */
   trip: {
@@ -148,16 +118,6 @@ const SONGS: Record<SongName, Song> = {
     bass: 'octaves',
     hats: false,
     leadVol: 0.3,
-  },
-  /** "Low Tide": P, Q (48 s at 80 bpm). */
-  chill: {
-    step: sixteenth(80),
-    sections: [{ lead: LEAD_P, chords: CHORDS_P }, { lead: LEAD_Q, chords: CHORDS_Q }],
-    lead: 'soft',
-    bass: 'pad',
-    arp: true,
-    hats: false,
-    leadVol: 0.45,
   },
   /** "Blanket Rush": X, Y (about 23 s at 168 bpm), for the 30 s mini-games. */
   minigame: {
@@ -246,7 +206,6 @@ function playStep(i: number, t: number) {
   for (const n of sec.lead) {
     if (n.step !== s) continue;
     if (song.lead === 'smooth') tone(pulse25, hz(n.midi), t, n.len * STEP * 0.95, song.leadVol, true);
-    else if (song.lead === 'soft') tone('triangle', hz(n.midi), t, n.len * STEP, song.leadVol, true);
     else tone(pulse12, hz(n.midi), t, Math.min(n.len, 2) * STEP * 0.5, song.leadVol);
   }
 
@@ -256,20 +215,11 @@ function playStep(i: number, t: number) {
   if (song.bass === 'octaves') {
     // root, bouncing octaves in 8ths
     if (inBar % 2 === 0) tone('triangle', hz(inBar % 4 === 0 ? low : low + 12), t, STEP * 1.8, 0.5);
-  } else if (song.bass === 'pad') {
-    // one long, soft root note per bar
-    if (inBar === 0) tone('triangle', hz(low), t, STEP * 15.5, 0.38);
   } else {
     // a 3-3-2 groove in each half bar, the last hit up an octave
     const k = inBar % 8;
     if (k === 0 || k === 3) tone('triangle', hz(low), t, STEP * 1.6, 0.55);
     else if (k === 6) tone('triangle', hz(low + 12), t, STEP * 1.4, 0.5);
-  }
-  if (song.arp && inBar % 2 === 0) {
-    // up and back down the chord in 8ths, an octave above middle C, very quiet
-    const order = [0, 1, 2, 3, 2, 1, 2, 3];
-    const pc = chord[order[(inBar / 2) % 8] % chord.length];
-    tone(pulse12, hz(60 + pc), t, STEP * 1.7, 0.07);
   }
   if (song.hats && inBar % 2 === 1) tick16(t, inBar % 4 === 3 ? 0.16 : 0.08);
 }
@@ -330,7 +280,7 @@ function start() {
 
 // ---------- sound effects ----------
 
-export type Sfx = 'coin' | 'powerup' | 'star' | 'shutter' | 'yay' | 'scrub' | 'mop' | 'grab' | 'give' | 'splash' | 'wrong' | 'blip' | 'rush' | 'rushEnd' | 'patter' | 'uhoh';
+export type Sfx = 'coin' | 'powerup' | 'star' | 'shutter' | 'yay' | 'scrub' | 'mop' | 'grab' | 'give' | 'splash' | 'wrong' | 'blip' | 'rush' | 'rushEnd' | 'patter' | 'uhoh' | 'page' | 'pageBack';
 /** Set by 'give', 'yay' and 'rush': their own sound replaces the coin/power-up for those points. */
 let skipCoin = false;
 let sfxPlayed = 0;
@@ -380,6 +330,7 @@ function hiss(t: number, dur: number, vol: number, type: BiquadFilterType, f0: n
 }
 
 let scrubs = 0;
+let lastPageChime = -1;
 
 /** Water: a slap on the surface, the wash falling back, and bubbly "bloops" and drips after it. */
 function waterSplash(t: number) {
@@ -580,6 +531,17 @@ export function sfx(name: Sfx) {
     case 'splash': // a whale crashing back in: the slap, the wash of water, then bubbles and drips
       waterSplash(t);
       break;
+    case 'page': // a page opens: a soft chime going up
+    case 'pageBack': {
+      // (a page closing straight into another opening: just one chime)
+      if (t - lastPageChime < 0.35) break;
+      lastPageChime = t;
+      const up = name === 'page';
+      const [a, b] = up ? ['E5', 'B5'] : ['B5', 'E5'];
+      tone('triangle', hz(midi(a)), t, 0.09, 0.4, false, sfxBus);
+      tone('triangle', hz(midi(b)), t + 0.08, 0.18, 0.4, false, sfxBus);
+      break;
+    }
     case 'uhoh': // "uh-oh": the mini-game didn't go great
       uhOh(t);
       break;
@@ -632,17 +594,17 @@ export function pauseMusic(ms: number) {
  * Fades the music out over `fade` s, keeps quiet until `until` s from now, then fades the song
  * back in from the top. Used between songs and for the verdict pauses.
  */
-function quiet(fade: number, until: number) {
+function quiet(fade: number, until: number, fromTop = true) {
   if (!ctx) return;
   const now = ctx.currentTime;
   pausedUntil = Math.max(pausedUntil, now + until);
-  stepIndex = 0;
+  if (fromTop) stepIndex = 0;
   const g = musicBus.gain;
   g.cancelScheduledValues(now);
   g.setValueAtTime(g.value, now);
   g.linearRampToValueAtTime(0, now + fade);
   g.setValueAtTime(0, pausedUntil);
-  g.linearRampToValueAtTime(MUSIC_LEVEL, pausedUntil + 0.5);
+  g.linearRampToValueAtTime(MUSIC_LEVEL, pausedUntil + 0.35);
 }
 
 /** Switches the soundtrack (the mini-games have their own faster song). Starts it from the top. */
@@ -659,13 +621,34 @@ export function currentSong() {
 }
 
 /**
- * Menus (title, manual, chart, pause menu, trip report) play the chill song while open, then
- * hand back whatever was playing before (so closing the chart brings the trip song back).
+ * Page changes (chart, pause menu, manual): the same song dips for a moment under a chime, then
+ * picks up where it left off. A chime up on open; with `close`, a chime down when the page closes.
  */
-export function menuMusic(scene: { events: { once(e: string, f: () => void): unknown } }) {
-  const before = songName;
-  setSong('chill');
-  scene.events.once('shutdown', () => setSong(before));
+export function pageMusic(scene: { events: { once(e: string, f: () => void): unknown } }, close = true) {
+  quiet(0.12, 0.45, false);
+  sfx('page');
+  if (close) {
+    scene.events.once('shutdown', () => {
+      quiet(0.12, 0.45, false);
+      sfx('pageBack');
+    });
+  }
+}
+
+/** How long the cheer and the "uh-oh" last (s): the music comes back right as they end. */
+export const YAY_S = 1.2;
+export const UHOH_S = 1.9;
+
+/** The trip starts: a beat of quiet while the guests cheer "yaaay", then the song. */
+export function tripStartSound() {
+  quiet(0.2, YAY_S);
+  sfx('yay');
+}
+
+/** Back in port: the music fades for the verdict (a cheer or an "uh-oh"), then comes back. */
+export function tripEndSound(good: boolean) {
+  quiet(0.3, good ? YAY_S : UHOH_S);
+  sfx(good ? 'yay' : 'uhoh');
 }
 
 /** Call once at startup: the music begins on the first tap, click or key press. */

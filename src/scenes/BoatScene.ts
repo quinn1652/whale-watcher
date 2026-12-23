@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { pauseMusic, setSong, sfx } from '../audio/music';
+import { pauseMusic, setSong, sfx, tripStartSound, UHOH_S, YAY_S } from '../audio/music';
 import { ART_SCALE, CHAR_H, FONT, SCENES, TILE, WORLD_VIEW_HEIGHT } from '../config';
 import { designZoom } from '../ui/fit';
 import { hint, touch } from '../ui/touch';
@@ -332,6 +332,7 @@ export class BoatScene extends Phaser.Scene {
     this.scriptPhotographed = false;
     this.miniGame = null;
     setSong('trip');
+    tripStartSound(); // leaving the harbor: a beat of quiet and the guests' "yaaay"
     this.miniGamesLeft = Phaser.Utils.Array.Shuffle<MiniGameKind>(['blankets', 'binoculars']);
     this.quietSince = 0;
     this.splashHints = 0;
@@ -1738,7 +1739,7 @@ export class BoatScene extends Phaser.Scene {
     GameState.log.push(run.def.log(n));
     if (this.ending) return;
     // A beat of quiet for the verdict: the guests cheer a good run, "uh-oh" for a poor one.
-    pauseMusic(2200);
+    pauseMusic((n >= 5 ? YAY_S : UHOH_S) * 1000);
     sfx(n >= 5 ? 'yay' : 'uhoh');
     this.ui.dialog([{ speaker: run.def.name, text: run.def.result(n) }], undefined, { silent: true });
     if (n >= 10) GameState.addMorale(5);

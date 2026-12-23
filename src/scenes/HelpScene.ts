@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { menuMusic } from '../audio/music';
+import { pageMusic } from '../audio/music';
 import { designZoom, fitToDesign } from '../ui/fit';
 import { getWhale, type IdView } from '../data/whales';
 import { idViewTexture } from '../art/whaleArt';
@@ -105,7 +105,7 @@ export class HelpScene extends Phaser.Scene {
 
   create(data: { from?: string; page?: number }) {
     fitToDesign(this);
-    menuMusic(this);
+    pageMusic(this);
     this.from = data.from ?? SCENES.Title;
     this.closing = false;
     this.pageObjs = [];

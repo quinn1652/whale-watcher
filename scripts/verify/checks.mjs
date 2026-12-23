@@ -2156,11 +2156,11 @@ export async function music(browser, base) {
   await sleep(600);
   d = await dbg();
   check(d.started && d.state === 'running' && d.notesScheduled > 0, `the first key press starts the music (${JSON.stringify(d)})`);
-  check(d.song === 'chill', `the title screen plays the chill song (${d.song})`);
+  check(d.song === 'trip', `the title screen plays the game's song (${d.song})`);
   const n0 = d.notesScheduled;
   await sleep(1500);
   d = await dbg();
-  check(d.notesScheduled >= n0 + 3, `the (slow) title song keeps playing (${n0} → ${d.notesScheduled} notes)`);
+  check(d.notesScheduled >= n0 + 6, `the song keeps playing (${n0} → ${d.notesScheduled} notes)`);
 
   await page.keyboard.press('n');
   await sleep(200);
@@ -2182,17 +2182,19 @@ export async function music(browser, base) {
   await page.mouse.click(480, 300);
   await sleep(1500);
   check(await page.evaluate(`window.__game.scene.isActive('Boat')`), 'a click elsewhere still boards the boat');
-  check((await dbg()).song === 'trip', 'the trip plays the trip song');
+  await sleep(500);
+  check((await dbg()).sfxLog.includes('yay'), 'the trip starts with the guests\' "yaaay"');
+  await sleep(2500);
   await page.keyboard.press('m');
-  await sleep(500);
+  await sleep(200);
   const chartDbg = await dbg();
-  const onChart = chartDbg.song;
-  check(chartDbg.paused, 'changing songs fades out and leaves a short quiet gap first');
-  await sleep(1000);
-  check(!(await dbg()).paused, '...then the new song comes in');
+  check(chartDbg.paused && chartDbg.sfxLog.at(-1) === 'page' && chartDbg.song === 'trip', `opening the chart: a short pause and a chime, same song (${JSON.stringify({ paused: chartDbg.paused, last: chartDbg.sfxLog.at(-1), song: chartDbg.song })})`);
+  await sleep(800);
+  check(!(await dbg()).paused, '...then the song carries on');
   await page.keyboard.press('Escape');
-  await sleep(500);
-  check(onChart === 'chill' && (await dbg()).song === 'trip', `the chart plays the chill song, and closing it brings the trip song back (${onChart})`);
+  await sleep(200);
+  check((await dbg()).sfxLog.at(-1) === 'pageBack', 'closing it: a chime going back');
+  await sleep(800);
   check(/SOUND ON/.test((await toggleText('UI')) ?? ''), 'the HUD has a SOUND toggle');
   await shot(page, 'music-hud');
 
@@ -2281,8 +2283,8 @@ export async function music(browser, base) {
     })()`);
     await sleep(500);
     const r = await rep.evaluate(`window.__music.debug()`);
-    check(r.paused && r.sfxLog.at(-1) === (good ? 'yay' : 'uhoh') && r.song === 'chill',
-      `trip report, ${good ? 'a good trip' : 'a poor trip'}: music pauses for a "${good ? 'yaaay' : 'uh-oh'}", then the chill song (${JSON.stringify({ paused: r.paused, last: r.sfxLog.at(-1), song: r.song })})`);
+    check(r.paused && r.sfxLog.at(-1) === (good ? 'yay' : 'uhoh') && !r.sfxLog.includes('horn') && r.song === 'trip',
+      `trip report, ${good ? 'a good trip' : 'a poor trip'}: music pauses for "${good ? 'yaaay' : 'uh-oh'}" (${JSON.stringify({ paused: r.paused, last: r.sfxLog.slice(-2), song: r.song })})`);
     await rep.close();
   }
 }
