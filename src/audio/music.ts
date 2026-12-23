@@ -332,27 +332,71 @@ function hiss(t: number, dur: number, vol: number, type: BiquadFilterType, f0: n
 let scrubs = 0;
 let lastPageChime = -1;
 
-/** Water: a slap on the surface, the wash falling back, and bubbly "bloops" and drips after it. */
-function waterSplash(t: number) {
-  hiss(t, 0.12, 2.2, 'bandpass', 1100, 700); // the slap
-  hiss(t + 0.02, 1.1, 1.3, 'lowpass', 4000, 500); // the wash
-  hiss(t + 0.1, 0.8, 0.5, 'highpass', 5000, 2500); // spray hissing down
+/** A burst of noise through a filter, with its own attack and decay (looped buffer, random start). */
+function wash(t: number, attack: number, dur: number, vol: number, type: BiquadFilterType, f0: number, f1: number, q = 0.7) {
   const c = ctx!;
-  for (let i = 0; i < 16; i++) {
-    // a bubble or a drip: a tiny sine that slides up fast
-    const bt = t + 0.08 + Math.random() * 0.9;
-    const f0 = 500 + Math.random() * 1100;
+  const src = c.createBufferSource();
+  src.buffer = noise;
+  src.loop = true;
+  const f = c.createBiquadFilter();
+  f.type = type;
+  f.Q.value = q;
+  f.frequency.setValueAtTime(f0, t);
+  f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(sfxBus);
+  src.start(t, Math.random() * 0.9);
+  src.stop(t + dur + 0.02);
+}
+
+/**
+ * A whale landing in the sea. Real splashes are all noise, no tones: a deep belly-flop
+ * "whump", a roaring crash, then the water raining back down as hundreds of tiny droplet
+ * splats (short noise grains, thinning out), and a couple of quiet gulps as it closes over.
+ */
+function waterSplash(t: number) {
+  const c = ctx!;
+  // The body hitting the water: a low thud you feel more than hear.
+  const thud = c.createOscillator();
+  thud.type = 'sine';
+  thud.frequency.setValueAtTime(95, t);
+  thud.frequency.exponentialRampToValueAtTime(38, t + 0.3);
+  const tg = c.createGain();
+  tg.gain.setValueAtTime(0.0001, t);
+  tg.gain.exponentialRampToValueAtTime(0.9, t + 0.01);
+  tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+  thud.connect(tg).connect(sfxBus);
+  thud.start(t);
+  thud.stop(t + 0.4);
+  wash(t, 0.008, 0.45, 1.6, 'lowpass', 700, 120); // "whump"
+  // The crash: a wall of water thrown up, roaring and darkening as it settles.
+  wash(t + 0.01, 0.03, 1.4, 1.0, 'lowpass', 7000, 600);
+  wash(t + 0.02, 0.05, 0.9, 0.35, 'bandpass', 2500, 900, 0.8);
+  // The rain of droplets falling back: dense at first, then a scattered patter.
+  for (let i = 0; i < 260; i++) {
+    const r = Math.random();
+    const at = t + 0.08 + 1.9 * r * r; // bunched toward the start
+    const len = 0.006 + Math.random() * 0.025;
+    const fade = 1 - (at - t) / 2.1;
+    wash(at, 0.002, len, (0.15 + Math.random() * 0.35) * fade, 'bandpass', 900 + Math.random() * 5000, 700 + Math.random() * 3000, 1.5 + Math.random() * 3);
+  }
+  // A couple of low gulps as the hole in the water closes.
+  for (let i = 0; i < 3; i++) {
+    const bt = t + 0.35 + Math.random() * 0.6;
+    const f0 = 180 + Math.random() * 220;
     const osc = c.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(f0, bt);
-    osc.frequency.exponentialRampToValueAtTime(f0 * (1.6 + Math.random() * 0.6), bt + 0.035);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 1.5, bt + 0.05);
     const g = c.createGain();
-    const v = 0.15 + Math.random() * 0.25;
-    g.gain.setValueAtTime(v, bt);
-    g.gain.exponentialRampToValueAtTime(0.001, bt + 0.05);
+    g.gain.setValueAtTime(0.07, bt);
+    g.gain.exponentialRampToValueAtTime(0.001, bt + 0.07);
     osc.connect(g).connect(sfxBus);
     osc.start(bt);
-    osc.stop(bt + 0.06);
+    osc.stop(bt + 0.08);
   }
 }
 
@@ -528,7 +572,7 @@ export function sfx(name: Sfx) {
       slide(pulse50, 780, 1560, t, 0.06, 0.25);
       tone(pulse50, 2093, t + 0.07, 0.1, 0.22, false, sfxBus);
       break;
-    case 'splash': // a whale crashing back in: the slap, the wash of water, then bubbles and drips
+    case 'splash': // a whale crashing back in: the whump, the crash, the droplets raining down
       waterSplash(t);
       break;
     case 'page': // a page opens: a soft chime going up
