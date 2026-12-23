@@ -81,6 +81,14 @@ const SUGAR_MS = 25_000;
 const WET_TINT = 0xa8d4f0;
 const SICK_TINT = 0x9fd86b;
 const QUEASY_TINT = 0xd6efb4;
+/**
+ * The race to the rail: a queasy guest hurries (this fast, × GUEST_SPEED) and has this many
+ * seconds of walking before it comes up. Tuned so about half make it over the side (the
+ * `guests` check counts).
+ */
+const SICK_SPEED: [number, number] = [0.9, 1.8];
+const SICK_SECONDS: [number, number] = [0.7, 4];
+const STROLL_SPEED: [number, number] = [0.75, 1.2];
 
 interface Interactable {
   label: string;
@@ -110,8 +118,10 @@ interface Guest {
   leg: 'out' | 'back';
   /** Destination of the outbound leg and how to face once there. */
   dest?: Dest;
-  /** Puke after this many more waypoints. */
+  /** Seasick: seconds of walking left before it comes up (the race to the rail). */
   pukeIn?: number;
+  /** Walking speed for this stroll (× GUEST_SPEED): some people dawdle, the queasy ones hurry. */
+  speed?: number;
   /** Mini-game: this guest is asking for the item (bubble stays until Sam brings it). */
   wants?: Phaser.GameObjects.Image;
   /** Mini-game items the guest got, kept for the rest of the trip. */
@@ -753,7 +763,7 @@ export class BoatScene extends Phaser.Scene {
     if (Math.random() < 0.55) this.startStroll(Math.random() < STROLL_SICK_CHANCE);
   }
 
-  /** Send an idle guest somewhere. A sick guest heads for fresh air at the rail and doesn't quite make it. */
+  /** Send an idle guest somewhere. A sick guest races for the nearest rail; whether they make it is a coin flip. */
   private startStroll(sick: boolean, guest?: Guest): Guest | null {
     const g = guest ?? Phaser.Utils.Array.GetRandom(this.guests.filter((x) => x.mode === 'home' && !x.question && !x.wants));
     if (!g) return null;
@@ -767,15 +777,16 @@ export class BoatScene extends Phaser.Scene {
     // Sick guests make for the nearest rail; everyone else picks somewhere not too far.
     const near = free.filter((d) => dist(d) <= 16);
     const dest = sick
-      ? free.sort((a, b) => dist(a) - dist(b))[Phaser.Math.Between(0, Math.min(2, free.length - 1))]
+      ? free.sort((a, b) => dist(a) - dist(b)).find((d) => findPath(g.tile, d.tile))
       : Phaser.Utils.Array.GetRandom(near.length ? near : free);
-    if (!this.walkGuest(g, dest.tile, 'out')) return null;
+    if (!dest || !this.walkGuest(g, dest.tile, 'out')) return null;
     g.dest = dest;
     if (sick) {
-      // Somewhere along the way it all comes up. Rarely right at the start, never at the rail.
-      g.pukeIn = Phaser.Math.Between(Math.min(2, g.path.length - 1), Math.max(1, g.path.length - 2));
+      // A race: hurry to the rail before it comes up. Some make it; plenty don't.
+      g.speed = Phaser.Math.FloatBetween(...SICK_SPEED);
+      g.pukeIn = Phaser.Math.FloatBetween(...SICK_SECONDS);
       g.sprite.setTint(QUEASY_TINT);
-    }
+    } else g.speed = Phaser.Math.FloatBetween(...STROLL_SPEED);
     return g;
   }
 
@@ -797,18 +808,23 @@ export class BoatScene extends Phaser.Scene {
       if (!next) { this.guestArrives(g); continue; }
       const dx = next.x - g.sprite.x, dy = next.y - g.sprite.y;
       const dist = Math.hypot(dx, dy);
-      const step = GUEST_SPEED * dt;
+      const step = GUEST_SPEED * (g.speed ?? 1) * dt;
+      // Didn't make it: it comes up right here on the deck.
+      if (g.pukeIn !== undefined && g.leg === 'out' && (g.pukeIn -= dt) <= 0) {
+        this.guestPukes(g);
+        continue;
+      }
       if (dist <= step) {
         g.sprite.setPosition(next.x, next.y);
         g.tile = next.tile;
         g.path.shift();
-        if (g.pukeIn !== undefined && --g.pukeIn <= 0) this.guestPukes(g);
       } else {
         g.sprite.x += (dx / dist) * step;
         g.sprite.y += (dy / dist) * step;
         const dir = Math.abs(dx) > Math.abs(dy) ? 'side' : dy < 0 ? 'up' : 'down';
         g.sprite.setFlipX(dir === 'side' && dx < 0);
         g.sprite.anims.play(`${g.sprite.texture.key}-walk-${dir}`, true);
+        g.sprite.anims.timeScale = g.speed ?? 1;
       }
       g.sprite.setDepth(g.sprite.y);
     }
@@ -825,7 +841,10 @@ export class BoatScene extends Phaser.Scene {
     }
     const d = g.dest!;
     g.mode = 'lingering';
+    g.speed = undefined;
     g.sprite.setFrame(`${d.frame}0`).setFlipX(d.flip);
+    // Made it to the rail in time: over the side it goes.
+    if (g.pukeIn !== undefined) return this.overTheSide(g, d);
     // Somebody always leaves the head worse than they found it.
     if (d.kind === 'head' && Math.random() < 0.3) this.time.delayedCall(2000, () => this.dirtyHead());
     this.time.delayedCall(Phaser.Math.Between(3000, 8000), () => {
@@ -842,6 +861,7 @@ export class BoatScene extends Phaser.Scene {
   /** Mid-stroll, the boat wins: stop, sway, heave over the deck, then shuffle back to sit down. */
   private guestPukes(g: Guest) {
     g.pukeIn = undefined;
+    g.speed = undefined;
     g.mode = 'sick';
     g.sprite.anims.stop();
     // Turn sideways so the whole sorry event is visible.
@@ -885,6 +905,45 @@ export class BoatScene extends Phaser.Scene {
       if (!g.sprite.active || g.mode !== 'sick') return;
       g.sprite.setPosition(x0, y0);
       // Fresh air didn't happen; they go sit back down (looking at the horizon helps, Sam will tell them).
+      g.dest = undefined;
+      if (!this.walkGuest(g, g.home.tile, 'back')) this.sendHome(g);
+      this.time.delayedCall(12000, () => g.sprite.active && g.sprite.clearTint());
+    });
+  }
+
+  /** Made it: a lean over the rail, the stream goes into the sea. No mop needed. */
+  private overTheSide(g: Guest, d: Dest) {
+    g.pukeIn = undefined;
+    g.mode = 'sick';
+    g.sprite.anims.stop();
+    g.sprite.setTint(SICK_TINT);
+    // Toward the rail they're facing.
+    const [dx, dy] = d.frame === 'up' ? [0, -1] : d.frame === 'down' ? [0, 1] : [d.flip ? -1 : 1, 0];
+    const x0 = g.sprite.x, y0 = g.sprite.y;
+    const mouthX = x0 + dx * 6 * K, mouthY = y0 - 18 * K + dy * 4 * K;
+    const landX = x0 + dx * 1.7 * TILE, landY = y0 - 8 * K + dy * 1.6 * TILE;
+    this.tweens.add({ targets: g.sprite, x: x0 + dx * 2 * K, y: y0 + dy * 2 * K, duration: 150, hold: 1000, yoyo: true });
+    const hurk = this.add.text(x0, y0 - 28 * K, Phaser.Utils.Array.GetRandom(['HURK!', 'BLEGH!', 'HUURP!']), {
+      fontFamily: FONT.pixel, fontSize: `${5 * K}px`, color: '#c4dd6e', stroke: '#0b2233', strokeThickness: 2 * K,
+    }).setOrigin(0.5, 1).setDepth(9999);
+    this.tweens.add({ targets: hurk, y: hurk.y - 8 * K, alpha: 0, delay: 500, duration: 700, onComplete: () => hurk.destroy() });
+    const colors = [0x7a9a33, 0x9bbf4a, 0xc4dd6e, 0xd9c27a];
+    this.time.addEvent({
+      delay: 30, repeat: 28, callback: () => {
+        const c = this.add.rectangle(mouthX, mouthY, 2 * K, 2 * K, Phaser.Utils.Array.GetRandom(colors)).setDepth(9000);
+        this.tweens.add({ targets: c, x: landX + Phaser.Math.Between(-4, 4) * K, y: landY + Phaser.Math.Between(-3, 3) * K, alpha: 0.2, duration: 320, ease: 'Quad.easeIn', onComplete: () => c.destroy() });
+      },
+    });
+    this.time.delayedCall(500, () => this.splashAt(landX, landY));
+    this.ui.toast(Phaser.Utils.Array.GetRandom([
+      'A guest made it to the rail just in time. Over the side it goes.',
+      'Textbook: straight to the rail, downwind. The gulls approve.',
+      'Someone sprinted for the rail and made it. Respect.',
+    ]), true);
+    GameState.addHappiness(-1);
+    GameState.log.push('A seasick guest made it to the rail');
+    this.time.delayedCall(2600, () => {
+      if (!g.sprite.active || g.mode !== 'sick') return;
       g.dest = undefined;
       if (!this.walkGuest(g, g.home.tile, 'back')) this.sendHome(g);
       this.time.delayedCall(12000, () => g.sprite.active && g.sprite.clearTint());

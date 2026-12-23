@@ -516,12 +516,13 @@ export async function guests(browser, base) {
   const modes = await boat(`return b.guests.filter((g) => g.mode !== 'home').map((g) => g.mode + ':' + g.path.length + '@' + g.tile.x + ',' + g.tile.y + '->' + g.home.tile.x + ',' + g.home.tile.y).join(' ');`);
   check(home, `strolling guests return to their spots${home ? '' : ` (still out: ${modes})`}`);
 
-  // A seasick stroll: the guest walks a bit, then puddle appears near them.
+  // A seasick guest who doesn't make it: it comes up on the deck, mid-stroll.
   const before = await boat(`b.messes.forEach((m) => m.destroy()); b.messes = []; return 0;`);
   const sick = JSON.parse(await boat(`
     const g = b.startStroll(true);
-    return JSON.stringify(g ? { i: b.guests.indexOf(g), x: g.sprite.x, y: g.sprite.y } : null);`));
-  check(!!sick, 'a guest can head off seasick');
+    if (g) { g.pukeIn = 0.3; g.speed = 0.9; }
+    return JSON.stringify(g ? { i: b.guests.indexOf(g), x: g.sprite.x, y: g.sprite.y, speed: g.speed } : null);`));
+  check(!!sick, `a guest can head off seasick (hurrying at ${sick?.speed?.toFixed(2)}×)`);
   let puke = null;
   for (let t = 0; t < 60 && !puke && sick; t++) {
     await sleep(200);
@@ -529,11 +530,10 @@ export async function guests(browser, base) {
       if (!b.messes.length) return 'null';
       const g = b.guests[${sick.i}], m = b.messes[0];
       return JSON.stringify({ mx: m.x, my: m.y, gx: g.sprite.x, gy: g.sprite.y, tinted: g.sprite.isTinted });`));
-    if (t === 4) await shot(page, 'guests-queasy');
   }
-  check(!!puke && before === 0, 'the seasick guest pukes mid-stroll');
+  check(!!puke && before === 0, 'one who runs out of time pukes on the deck');
   if (puke) {
-    check(Math.hypot(puke.gx - sick.x, puke.gy - sick.y) > 16, 'they had walked away from their spot first');
+    check(Math.hypot(puke.gx - sick.x, puke.gy - sick.y) > 8, 'they had set off for the rail first');
     check(Math.hypot(puke.mx - puke.gx, puke.my - puke.gy) < 48, `the puddle is at their feet (${Math.round(Math.hypot(puke.mx - puke.gx, puke.my - puke.gy))}px)`);
     check(puke.tinted, 'the sick guest looks green');
     // Close-up mid-heave: center the camera (which follows Sam) just above the guest.
@@ -544,6 +544,46 @@ export async function guests(browser, base) {
     await sleep(1200);
     await shot(page, 'guests-puke');
   }
+  await sleep(4000);
+
+  // One who makes it: over the side at the rail, and nothing to mop.
+  await boat(`b.messes.forEach((m) => m.destroy()); b.messes = []; b.guests.forEach((g) => g.mode !== 'home' && b.sendHome(g));`);
+  const lucky = JSON.parse(await boat(`
+    const g = b.startStroll(true);
+    if (g) g.pukeIn = 99;
+    return JSON.stringify(g ? { i: b.guests.indexOf(g), dest: g.dest.tile } : null);`));
+  let made = false;
+  for (let t = 0; t < 60 && !made && lucky; t++) {
+    await sleep(200);
+    made = await boat(`const g = b.guests[${lucky.i}]; return g.mode === 'sick' && g.tile.x === ${lucky.dest.x} && g.tile.y === ${lucky.dest.y};`);
+    if (made) {
+      // Sam stands just behind (above) them so the camera frames the rail without covering it.
+      await boat(`const g = b.guests[${lucky.i}]; b.sam.body.enable = false; b.sam.setPosition(g.sprite.x - 60, g.sprite.y - 20); b.cameras.main.setZoom(3);`);
+      await sleep(350);
+      await shot(page, 'guests-over-the-side');
+      await boat(`b.cameras.main.setZoom(1); b.sam.body.enable = true;`);
+    }
+  }
+  check(made, 'one who makes it to the rail leans over the side');
+  await sleep(800);
+  check((await boat('return b.messes.length;')) === 0, '…and leaves nothing to mop');
+  await sleep(3000);
+
+  // The race: a crowd of queasy guests, about half should make it (some hurry, some dawdle).
+  await boat(`b.guests.forEach((g) => g.mode !== 'home' && b.sendHome(g)); b.messes.forEach((m) => m.destroy()); b.messes = [];
+    window.__race = { rail: 0, deck: 0 };
+    const over = b.overTheSide.bind(b), deck = b.guestPukes.bind(b);
+    b.overTheSide = (g, d) => { window.__race.rail++; over(g, d); };
+    b.guestPukes = (g) => { window.__race.deck++; deck(g); };`);
+  for (let wave = 0; wave < 4; wave++) {
+    await boat(`for (let i = 0; i < 6; i++) b.startStroll(true);`);
+    await sleep(7000);
+    await boat(`b.guests.forEach((g) => (g.mode === 'lingering' || g.mode === 'walking') && g.pukeIn === undefined && b.sendHome(g));`);
+    await sleep(3500);
+  }
+  const race = await boat('return window.__race;');
+  const n = race.rail + race.deck, share = n ? race.rail / n : 0;
+  check(n >= 12 && share >= 0.25 && share <= 0.75, `some make it to the rail, many don't (${race.rail} over the side, ${race.deck} on the deck)`);
   await page.close();
 }
 
