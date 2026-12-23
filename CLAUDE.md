@@ -14,7 +14,7 @@ boat chores (puke, bathrooms, dumb questions, the captain's puns).
 npm run dev         # Vite dev server (port 8080, falls back if it's taken)
 npm run build       # type-check + production build (run before every commit)
 npm run verify      # headless-Chrome checks + screenshots in .shots/ (run it as its own command, see Workflow)
-npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idflow | summary | idmarks | fincards | questions | minigames | sightings | newtrip | startup | touch | mobile
+npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idflow | summary | help | idmarks | fincards | questions | minigames | sightings | newtrip | startup | touch | mobile
 PHONE=pixel-7 npm run verify -- mobile   # every screen on one emulated phone (default: all of them)
 npm run icon        # redraw the Home Screen / tab icon → public/*.png
 npm run map:data    # re-download OSM coastline → src/data/coastline.json (rarely needed)
@@ -28,8 +28,9 @@ exposes the route and chart helpers (used by the `map` check).
 ## Stack & layout
 
 Phaser 4 + TypeScript (strict, `noUnusedLocals`) + Vite. There is no test framework; `npm run verify` is the test suite.
-- `src/scenes/`: Boot → Title → Boat (the world), with UI, Chart, Photo and Identify running as
-  overlay scenes. Chart, Photo and Identify pause Boat. On resume, Boat uses its `cameraOpen`
+- `src/scenes/`: Boot → Title → Boat (the world), with UI, Chart, Photo, Identify and Menu running as
+  overlay scenes. Help (how to play) opens over Title or Menu and resumes whichever opened it
+  (`from`); its text lives in `pages()` in HelpScene.ts, so update it when scoring or controls change. Chart, Photo and Identify pause Boat. On resume, Boat uses its `cameraOpen`
   flag to tell a finished photo apart from a closed chart.
 - `src/art/`: all art is **generated in code** onto canvas textures. `pixelKit.ts` holds the
   helpers (seeded rng, shade ramps, outline, and the `GRAIN` switch), `pixelArt.ts` the tiles, characters
@@ -88,7 +89,7 @@ offsets (the popup, chart list and minimap label do). Phone text is scaled smoot
 their real pixel density (`.shots/mobile/`), fails on text cut off at the screen edge or under
 7.5 CSS px, and is the place to look before changing any screen layout.
 
-**Overlay scenes** (UI, Chart, Photo, Identify, Title, Summary) lay out in a 960×540 design box
+**Overlay scenes** (UI, Chart, Photo, Identify, Title, Summary, Menu, Help) lay out in a 960×540 design box
 and call `fitToDesign(this)` from `src/ui/fit.ts`. Pointer input must use `pointer.worldX/worldY`,
 not `x/y`. For UI text that can wrap (dialog lines, choices), stack items by their measured
 `height`, never by a fixed line spacing; the `dialog` check covers this.

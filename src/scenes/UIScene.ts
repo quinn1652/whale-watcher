@@ -113,6 +113,9 @@ export class UIScene extends Phaser.Scene {
     // Tapping (or clicking) the minimap opens the full chart, same as [M].
     this.add.zone(x - 10, y - 10, w + 20, ph).setOrigin(0).setInteractive({ useHandCursor: true })
       .on('pointerdown', () => (this.scene.get(SCENES.Boat) as BoatScene).openChart());
+    // Pause menu (also P / Esc): resume, how to play, quit.
+    const menu = makeButton(this, x + w / 2, 0, hint('Menu [P]', 'MENU'), () => (this.scene.get(SCENES.Boat) as BoatScene).openMenu(), w + 20);
+    menu.setY(y - 10 + ph + 8 + menu.height / 2).setName('menu-button');
   }
 
   private updateMinimap() {

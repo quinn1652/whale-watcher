@@ -77,5 +77,7 @@ export const SCENES = {
   Identify: 'Identify',
   Summary: 'Summary',
   Gift: 'Gift',
+  Menu: 'Menu',
+  Help: 'Help',
   Touch: 'Touch',
 } as const;

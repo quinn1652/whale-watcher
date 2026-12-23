@@ -1439,6 +1439,11 @@ export async function mobile(browser, base) {
     await visit('?scene=Identify&whaleId=J27&quality=0.8', 'identify-family-page', ['Identify'], `${idS} s.answerEcotype('srkw'); s.familyPage(s.whale.catalog.group);`);
     await visit('?scene=Identify&whaleId=J27&quality=0.8', 'identify-reveal', ['Identify'], `${idS} s.answerEcotype('srkw'); s.guessFamily(s.whale.catalog.group); s.pick = { index: 0, whale: s.photos[0].whales[0] }; const w = window.__catalog.getWhale('J27'); s.reveal(w, w, 'side');`);
     await visit('?scene=Summary', 'summary', ['Summary']);
+    // How to play, every page, and the pause menu.
+    for (let i = 0; i < 6; i++) {
+      await visit('', `help-${i + 1}`, ['Help'], `const t = window.__game.scene.getScene('Title'); t.scene.launch('Help', { from: 'Title', page: ${i} }); t.scene.pause();`);
+    }
+    await visit('?scene=Boat', 'menu', ['Menu'], `${quiet} b.openMenu();`);
     // The trip report with a full set of prints and long captions (stand-in frames).
     await visit('?scene=Summary', 'summary-photos', ['Summary'], `import('/src/state/GameState.ts').then(({ GameState }) => {
       const tex = window.__game.textures;
@@ -2016,5 +2021,119 @@ export async function summary(browser, base) {
   const big = await scene('Summary', `return s.enlarged.length;`);
   check(big > 0, 'tapping a print enlarges it');
   await shot(page, 'summary-enlarged');
+  await page.close();
+}
+
+/**
+ * How to play: from the title (without starting the trip) and from the in-game pause menu, which
+ * stops the trip clock. Esc closes the manual back to the menu; quitting needs a second tap.
+ */
+export async function help(browser, base) {
+  const active = (page) => page.evaluate(`window.__game.scene.getScenes(true).map((s) => s.scene.key)`);
+  const key = async (page, k) => { await page.keyboard.press(k); await sleep(250); };
+  let page = await openPage(browser, base, '');
+  await sleep(1200);
+  // Click the title's button like a player would (design box → CSS px).
+  const pt = await page.evaluate(`(() => { const t = window.__game.scene.getScene('Title'); const b = t.children.getByName('help-button').getBounds(); const cam = t.cameras.main; const z = cam.zoom * window.__game.scale.zoom;
+    return { x: (b.centerX - cam.worldView.x) * z, y: (b.centerY - cam.worldView.y) * z }; })()`);
+  await page.mouse.click(pt.x, pt.y);
+  await sleep(400);
+  let on = await active(page);
+  check(on.includes('Help') && !on.includes('Boat'), `the title's button opens the manual without boarding (${on.join(', ')})`);
+  const n = await page.evaluate(`window.__game.scene.getScene('Help').pageList.length`);
+  for (let i = 0; i < n; i++) {
+    await shot(page, `help-${i + 1}`);
+    await key(page, 'ArrowRight');
+  }
+  check((await page.evaluate(`window.__game.scene.getScene('Help').page`)) === n - 1, `arrow keys page through all ${n} pages`);
+  const navAt = (i) => page.evaluate(`(() => { const h = window.__game.scene.getScene('Help'); h.show(${i}); return [h.backButton.visible, h.nextButton.visible]; })()`);
+  const first = await navAt(0), last = await navAt(n - 1), mid = await navAt(2);
+  check(!first[0] && first[1] && last[0] && !last[1] && mid[0] && mid[1], `no Back on the first page, no Next on the last (${JSON.stringify({ first, mid, last })})`);
+  await key(page, 'Escape');
+  on = await active(page);
+  check(on.includes('Title') && !on.includes('Help') && !on.includes('Boat'), `Esc goes back to the title (${on.join(', ')})`);
+  await page.close();
+
+  page = await openPage(browser, base, '?scene=Boat');
+  await sleep(1500);
+  const boat = (fn) => page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); ${fn} })()`);
+  await boat('b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {};');
+  await shot(page, 'help-boat-menu-button');
+  await key(page, 'p');
+  on = await active(page);
+  check(on.includes('Menu') && !on.includes('Boat'), `P pauses the trip and opens the menu (${on.join(', ')})`);
+  const m0 = await page.evaluate(`(async () => (await import('/src/state/GameState.ts')).GameState.minutes)()`);
+  await sleep(2000);
+  const m1 = await page.evaluate(`(async () => (await import('/src/state/GameState.ts')).GameState.minutes)()`);
+  check(m1 === m0, `the trip clock stops while paused (${m0} → ${m1})`);
+  await shot(page, 'help-menu');
+  await page.evaluate(`(() => { const m = window.__game.scene.getScene('Menu'); m.scene.launch('Help', { from: 'Menu' }); m.scene.pause(); })()`);
+  await sleep(300);
+  await shot(page, 'help-from-menu');
+  await key(page, 'Escape');
+  on = await active(page);
+  check(on.includes('Menu') && !on.includes('Help') && !on.includes('Boat'), `Esc closes the manual back to the menu (${on.join(', ')})`);
+  await key(page, 'Escape');
+  on = await active(page);
+  check(on.includes('Boat') && !on.includes('Menu'), `Esc resumes the trip (${on.join(', ')})`);
+  await key(page, 'Escape');
+  check((await active(page)).includes('Menu'), 'Esc on deck opens the menu too');
+  // Quit: the first tap only asks.
+  const tapQuit = () => page.evaluate(`(() => { const m = window.__game.scene.getScene('Menu'); const b = m.children.list.find((o) => o.type === 'Container' && o.list[1].text.includes('quit') || o.list?.[1]?.text === 'Quit to title'); b.list[0].emit('pointerdown'); })()`);
+  await tapQuit();
+  await sleep(200);
+  check((await active(page)).includes('Menu'), 'the first tap on Quit asks first');
+  await shot(page, 'help-menu-quit');
+  await tapQuit();
+  await sleep(600);
+  on = await active(page);
+  check(on.includes('Title') && !on.includes('Boat') && !on.includes('UI'), `the second tap quits to the title (${on.join(', ')})`);
+  await page.close();
+
+  // The same on a phone, with real taps: touch wording, the title button, the MENU button.
+  const phone = { width: 844, height: 390, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+  page = await openPage(browser, base, '', phone);
+  await sleep(1500);
+  /** Where a named object (or a button's text) is on the phone's screen, in CSS px. */
+  const where = (scene, find) => page.evaluate(`(() => { const s = window.__game.scene.getScene('${scene}'); const o = (${find})(s); const b = o.getBounds(); const cam = s.cameras.main; const z = cam.zoom * window.__game.scale.zoom;
+    return { x: (b.centerX - cam.worldView.x) * z, y: (b.centerY - cam.worldView.y) * z }; })()`);
+  const button = (label) => `(s) => s.children.list.find((o) => o.type === 'Container' && o.list[1]?.text === '${label}')`;
+  const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await sleep(400); };
+  const texts = (scene) => page.evaluate(`window.__game.scene.getScene('${scene}').children.list.flatMap((o) => o.type === 'Text' ? [o.text] : o.type === 'Container' ? o.list.filter((c) => c.type === 'Text').map((c) => c.text) : [])`);
+
+  await tap(await where('Title', `(s) => s.children.getByName('help-button')`));
+  on = await active(page);
+  check(on.includes('Help') && !on.includes('Boat'), `phone: tapping How to play opens the manual, doesn't board (${on.join(', ')})`);
+  let words = (await texts('Help')).join(' | ');
+  check(/joystick/.test(words) && /MENU button/.test(words) && !/WASD|Esc|\[/.test(words), `phone: the manual talks about touch controls, not keys`);
+  await tap(await where('Help', button('Next ▶')));
+  words = (await texts('Help')).join(' | ');
+  check(/Tap a blow/.test(words) && (await page.evaluate(`window.__game.scene.getScene('Help').page`)) === 1, 'phone: Next turns the page (and says "tap")');
+  await shot(page, 'help-phone');
+  await tap(await where('Help', button('Close')));
+  on = await active(page);
+  check(on.includes('Title') && !on.includes('Help') && !on.includes('Boat'), `phone: Close goes back to the title (${on.join(', ')})`);
+  await page.close();
+
+  page = await openPage(browser, base, '?scene=Boat', phone);
+  await sleep(1500);
+  await page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {}; })()`);
+  const menuBtn = await where('UI', `(s) => s.children.getByName('menu-button')`);
+  check((await texts('UI')).includes('MENU'), 'phone: the button under the minimap says MENU');
+  await tap(menuBtn);
+  on = await active(page);
+  check(on.includes('Menu') && !on.includes('Boat'), `phone: tapping MENU pauses the trip (${on.join(', ')})`);
+  words = (await texts('Menu')).join(' | ');
+  check(words.includes('Resume') && !/Esc|\[/.test(words), `phone: the menu has no key hints (${words})`);
+  await shot(page, 'help-phone-menu');
+  await tap(await where('Menu', button('How to play')));
+  check((await active(page)).includes('Help'), 'phone: How to play opens the manual from the menu');
+  await tap(await where('Help', button('Close')));
+  await tap(await where('Menu', button('Resume')));
+  on = await active(page);
+  check(on.includes('Boat') && !on.includes('Menu') && !on.includes('Help'), `phone: Close, then Resume, back to the trip (${on.join(', ')})`);
+  await tap(menuBtn);
+  await tap(await where('Menu', button('Quit to title')));
+  check((await texts('Menu')).includes('Tap again to quit'), 'phone: Quit asks "Tap again to quit"');
   await page.close();
 }

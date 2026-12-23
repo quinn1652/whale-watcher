@@ -46,16 +46,22 @@ export class TitleScene extends Phaser.Scene {
         this.scene.start(SCENES.Gift, { next: SCENES.Title });
       }, 220).setName('gift-button');
     }
+    // The manual opens over the title (paused underneath, so its taps don't start the trip).
+    const helpButton = makeButton(this, width / 2, 232, 'How to play', () => {
+      if (started) return;
+      this.scene.launch(SCENES.Help, { from: SCENES.Title });
+      this.scene.pause();
+    }, 240).setName('help-button');
     const go = (p?: Phaser.Input.Pointer) => {
-      if (giftButton && p && giftButton.getBounds().contains(p.worldX, p.worldY)) return;
+      if (p && [giftButton, helpButton].some((b) => b?.getBounds().contains(p.worldX, p.worldY))) return;
       if (started) return;
       started = true;
       GameState.reset();
       this.scene.start(SCENES.Boat);
     };
-    this.input.keyboard!.once('keydown-E', go);
-    this.input.keyboard!.once('keydown-SPACE', go);
-    this.input.once('pointerdown', go);
+    this.input.keyboard!.on('keydown-E', () => go());
+    this.input.keyboard!.on('keydown-SPACE', () => go());
+    this.input.on('pointerdown', go);
   }
 
   update(_t: number, dt: number) {

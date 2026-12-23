@@ -45,6 +45,7 @@ Source: GitHub Actions**.
 | Mop / scrub | **Hold E** | Hold the button |
 | Dialogue choices | ↑/↓ then E (or click) | Tap a choice to highlight it, tap it again to choose |
 | Full chart | **M** (or click the minimap) | Tap the minimap |
+| Pause menu (resume, how to play, quit) | **P** or **Esc** (or the Menu button under the minimap) | The MENU button |
 | Lower binoculars | E or Esc | The button |
 | Spot a blow | Click it | Tap it |
 | Aim & shoot the camera | Mouse, click | Drag anywhere to aim, 📷 button to shoot |
@@ -56,7 +57,8 @@ appear on touchscreens.
 To try it on a phone from your computer, run `npm run dev -- --host` and open the
 "Network" URL it prints (phone and computer on the same Wi-Fi).
 
-The trip lasts about 2 real minutes. When a guest shouts that they saw a splash,
+**How to play** on the title screen (or in the pause menu) walks through the whole game and
+how points work. The trip lasts about 2 real minutes. When a guest shouts that they saw a splash,
 run to the **binoculars at the bow**.
 
 ## Editing content (no game-programming needed)

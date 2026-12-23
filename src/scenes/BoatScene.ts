@@ -408,7 +408,9 @@ export class BoatScene extends Phaser.Scene {
     const interact = () => (this.pressed.interact = true);
     this.input.keyboard!.on('keydown-E', interact);
     this.input.keyboard!.on('keydown-SPACE', interact);
-    this.input.keyboard!.on('keydown-ESC', () => (this.pressed.cancel = true));
+    // Esc lowers the binoculars; otherwise it (and P) pauses the trip.
+    this.input.keyboard!.on('keydown-ESC', () => (this.binoculars ? (this.pressed.cancel = true) : this.openMenu()));
+    this.input.keyboard!.on('keydown-P', () => this.openMenu());
     this.input.keyboard!.on('keydown-M', () => this.openChart());
 
     // UI overlay
@@ -1729,6 +1731,14 @@ export class BoatScene extends Phaser.Scene {
     if (!this.scene.isActive() || !this.ui.ready || this.ui.busy || this.binoculars || this.ending) return;
     this.ui.setPrompt(null);
     this.scene.launch(SCENES.Chart);
+    this.scene.pause();
+  }
+
+  /** Pause the trip and show the menu (resume, how to play, quit). */
+  openMenu() {
+    if (!this.scene.isActive() || !this.ui.ready || this.ui.busy || this.binoculars || this.ending) return;
+    this.ui.setPrompt(null);
+    this.scene.launch(SCENES.Menu);
     this.scene.pause();
   }
 
