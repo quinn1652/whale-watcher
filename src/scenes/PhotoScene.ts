@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { designZoom, fitToDesign } from '../ui/fit';
 import { hint, touch } from '../ui/touch';
-import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { GAME_YEAR, getWhale, whaleClass, type IdView, type WhaleProfile } from '../data/whales';
 import { BIG_PHOTO_W, PHOTO_H, PHOTO_W, type HuntClue, type TakenPhoto } from '../data/photoId';
 import { travelCompanions } from '../data/catalog';
@@ -164,6 +164,9 @@ export class PhotoScene extends Phaser.Scene {
   private waves = 0;
   private photographed = new Set<string>();
   private shotsText!: Phaser.GameObjects.Text;
+  /** Camera readout: focus-confirm light and the exposure meter's needle. */
+  private focusDot!: Phaser.GameObjects.Text;
+  private meterTick!: Phaser.GameObjects.Rectangle;
   private finished = false;
   private hunted = false;
   private startedAt = 0;
@@ -255,7 +258,7 @@ export class PhotoScene extends Phaser.Scene {
     this.add.text(20, 16, goal, { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setDepth(6000);
     const how = hint('', 'Drag to aim, 📷 to shoot');
     if (how) this.add.text(20, 40, how, { ...TEXT.small, color: '#f2b134', stroke: '#0a1a26', strokeThickness: 3 }).setDepth(6000);
-    this.shotsText = this.add.text(width - 20, 16, '', { ...TEXT.body, stroke: '#0a1a26', strokeThickness: 4 }).setOrigin(1, 0).setDepth(6000);
+    this.cameraHud();
     this.updateShots();
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
@@ -388,6 +391,10 @@ export class PhotoScene extends Phaser.Scene {
       touch.pressed = false;
       this.snap();
     }
+    // Focus confirm: the light comes on while a surfaced whale is inside the brackets.
+    const vf = this.viewfinder;
+    const inFocus = this.whales.some((w) => w.mode !== 'under' && w.e > 0.2 && Math.abs(w.img.x - vf.x) < 110 && Math.abs(w.img.y - vf.y) < 90);
+    this.focusDot?.setAlpha(inFocus ? 1 : 0.15);
     const dt = this.game.loop.delta / 1000;
     for (const w of this.whales) {
       w.x += w.dir * w.speed * dt * (w.mode === 'porpoise' ? 1.8 : 1); // porpoising whales are traveling
@@ -1227,7 +1234,75 @@ export class PhotoScene extends Phaser.Scene {
   }
 
   private updateShots() {
-    this.shotsText.setText(`Shots left: ${this.shotsLeft}`);
+    this.shotsText.setText(`[${this.shotsLeft}]`);
+  }
+
+  /**
+   * Dress the screen as a camera's viewfinder: a dark frame, the settings strip along the bottom
+   * (mode, shutter speed, aperture, exposure meter, ISO, focal length, white balance, battery,
+   * frames left) and a few status icons up top. All for looks; nothing here can be changed.
+   */
+  private cameraHud() {
+    const W = GAME_WIDTH, H = GAME_HEIGHT;
+    const LCD = '#a8f0a0', DIM = '#5f8f5c';
+    const font = (size: number, color = LCD) => ({ fontFamily: TEXT.small.fontFamily, fontSize: textPx(size), color });
+
+    // The frame: a thin black border, like looking through the eyepiece.
+    const frame = this.add.graphics().setDepth(5400);
+    frame.fillStyle(0x000000, 0.9).fillRect(0, 0, W, 6).fillRect(0, H - 6, W, 6).fillRect(0, 0, 6, H).fillRect(W - 6, 0, 6, H);
+    // Faint frame lines (the viewfinder's composition grid).
+    frame.lineStyle(1, 0xffffff, 0.12);
+    for (const f of [1 / 3, 2 / 3]) frame.lineBetween(W * f, 6, W * f, H - 34).lineBetween(6, H * f, W - 6, H * f);
+
+    // Status icons, top right.
+    // A drawn battery icon (three bars, full), then the text icons to its left.
+    // On phones the goal line is wider (bigger text), so the icons drop to the second row.
+    const phone = hint('d', 'm') === 'm';
+    const bat = this.add.graphics().setDepth(6000);
+    const bx = W - 18 - 26, by = phone ? 41 : 15;
+    bat.lineStyle(2, 0xa8f0a0, 1).strokeRect(bx, by, 22, 11);
+    bat.fillStyle(0xa8f0a0, 1).fillRect(bx + 22, by + 3, 3, 5);
+    for (let i = 0; i < 3; i++) bat.fillRect(bx + 3 + i * 6, by + 3, 4, 5);
+    this.add.text(bx - 14, by - 1, 'RAW   AF-C   IS ON', font(10)).setOrigin(1, 0).setDepth(6000);
+
+    // The settings strip. On phones the shutter button sits in the bottom-right corner, so the
+    // strip stops short of it.
+    const right = W - (phone ? 120 : 10);
+    const barH = 30, y = H - barH / 2 - 4;
+    this.add.rectangle(6, H - barH - 6, right - 6, barH + 2, 0x000000, 0.82).setOrigin(0).setDepth(5500);
+    const items: Phaser.GameObjects.GameObject[] = [];
+    let x = 18;
+    const put = (text: string, size = 12, color = LCD, gap = 22) => {
+      const t = this.add.text(x, y, text, font(size, color)).setOrigin(0, 0.5).setDepth(5600);
+      items.push(t);
+      x += t.width + gap;
+      return t;
+    };
+    put('M', 13);
+    put('1/2000', 13);
+    put('F5.6', 13);
+    // Exposure meter: -2 . . 1 . . 0 . . 1 . . 2, with a needle that drifts as the light changes.
+    const scale = put('-2..1..0..1..+2', 8, DIM, 22);
+    const mid = scale.x + scale.width / 2;
+    this.meterTick = this.add.rectangle(mid, y + 9, 3, 5, 0xa8f0a0).setDepth(5600);
+    this.tweens.add({ targets: this.meterTick, x: { from: mid - 9, to: mid + 6 }, duration: 2600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    put('ISO 800', 12);
+    put('400mm', 12);
+    put('AWB', 12, LCD, 18);
+    this.focusDot = put('●', 12, LCD, 18).setAlpha(0.15);
+    this.shotsText = put('[00]', 13, '#ffffff', 0);
+    // Phones draw text bigger: if the strip runs past its bar, drop the least useful readouts.
+    if (x > right) {
+      const drop = new Set(items.slice(-4, -2)); // AWB and the focal length
+      let nx = 18;
+      for (const o of items as Phaser.GameObjects.Text[]) {
+        if (drop.has(o)) { o.setVisible(false); continue; }
+        const dx = nx - o.x;
+        o.setX(nx);
+        if (o === scale) this.meterTick.x += dx;
+        nx += o.width + 14;
+      }
+    }
   }
 
   private finish() {

@@ -23,6 +23,15 @@ export async function playthrough(browser, base) {
   await hold('ArrowUp', 400);
   await shot(page, 'boat-walk');
 
+  // Sam's camera with the telephoto lens, front and side, up close.
+  const zoom = await boat(`return b.cameras.main.zoom;`);
+  for (const f of ['down0', 'side0']) {
+    await boat(`b.facing = '${f.slice(0, -1)}'; b.sam.anims.stop(); b.sam.setFlipX(false).setFrame('${f}'); b.cameras.main.setZoom(8);`);
+    await sleep(150);
+    await shot(page, `sam-camera-${f}`);
+  }
+  await boat(`b.cameras.main.setZoom(${zoom});`);
+
   await boat(`b.spawnPuke(); b.guestAsks(); b.dirtyHead();`);
   await sleep(800);
   await shot(page, 'boat-events');
@@ -1315,12 +1324,13 @@ export async function touch(browser, base) {
   const want = { x: 60 / st0.zoom, y: 30 / st0.zoom };
   check(Math.abs(st1.x - st0.x - want.x) < 3 && Math.abs(st1.y - st0.y - want.y) < 3, `dragging moves the viewfinder by the drag (${Math.round(st1.x - st0.x)},${Math.round(st1.y - st0.y)} expected ${Math.round(want.x)},${Math.round(want.y)})`);
   check(st1.shots === st0.shots, `a drag or tap doesn't take a photo (${st0.shots} → ${st1.shots})`);
-  const btn = await tscene(`return { x: t.button.x, y: t.button.y, visible: t.button.visible, text: t.buttonText.text };`);
+  const btn = await tscene(`return { x: t.button.x, y: t.button.y, visible: t.button.visible, icon: t.cameraIcon.visible && t.cameraIcon.x === t.button.x && t.cameraIcon.y === t.button.y };`);
   await shot(page, 'touch-photo');
   await ts.tap(btn.x, btn.y);
   await sleep(300);
   const st2 = await photo(`return { shots: s.shotsLeft };`);
-  check(btn.visible && btn.text === '📷' && st2.shots === st0.shots - 1, `the 📷 button takes a photo (${st0.shots} → ${st2.shots})`);
+  check(btn.visible && btn.icon, 'the shutter button shows a camera icon, centered on the button');
+  check(st2.shots === st0.shots - 1, `the shutter button takes a photo (${st0.shots} → ${st2.shots})`);
   await page.close();
 
   // Fullscreen: when the browser's toolbars slide away the screen gets taller, and the canvas

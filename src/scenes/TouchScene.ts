@@ -29,6 +29,8 @@ export class TouchScene extends Phaser.Scene {
   private stick!: Phaser.GameObjects.Graphics;
   private button!: Phaser.GameObjects.Arc;
   private buttonText!: Phaser.GameObjects.Text;
+  /** The shutter button's camera icon (drawn, so it sits dead center; emoji glyphs don't). */
+  private cameraIcon!: Phaser.GameObjects.Graphics;
   private fsButton!: Phaser.GameObjects.Container;
   private joyId = -1;
   private buttonId = -1;
@@ -49,6 +51,14 @@ export class TouchScene extends Phaser.Scene {
       .text(0, 0, '', { fontFamily: FONT.pixel, fontSize: '9px', color: '#0b2233', align: 'center', lineSpacing: 4, wordWrap: { width: BUTTON_R * 1.7 } })
       .setOrigin(0.5)
       .setResolution(Math.max(1, Math.ceil(window.devicePixelRatio || 1)));
+    // A chunky camera, centered on (0, 0): body, viewfinder hump, lens, flash.
+    const ink = 0x0b2233;
+    this.cameraIcon = this.add.graphics().setVisible(false);
+    this.cameraIcon.fillStyle(ink, 1).fillRoundedRect(-22, -12, 44, 28, 5).fillRect(-9, -18, 18, 7);
+    this.cameraIcon.fillStyle(0xffffff, 0.9).fillRect(11, -8, 6, 3);
+    this.cameraIcon.fillStyle(PALETTE.uiAccent, 1).fillCircle(0, 2, 10);
+    this.cameraIcon.fillStyle(ink, 1).fillCircle(0, 2, 7);
+    this.cameraIcon.fillStyle(0xffffff, 0.85).fillRect(-4, -2, 3, 3);
 
     // Fullscreen button: four corner brackets. Browsers only allow fullscreen from a tap, and
     // Phaser handles pointer-up inside the browser's own touch event, so this counts.
@@ -108,6 +118,7 @@ export class TouchScene extends Phaser.Scene {
     const bx = w - ins.right - MARGIN - BUTTON_R, by = h - ins.bottom - MARGIN - BUTTON_R;
     this.button.setPosition(bx, by);
     this.buttonText.setPosition(bx, by);
+    this.cameraIcon.setPosition(bx, by);
     this.fsButton.setPosition(ins.left + 12 + FS_SIZE / 2, ins.top + 12 + FS_SIZE / 2);
   }
 
@@ -151,10 +162,12 @@ export class TouchScene extends Phaser.Scene {
     if (!walking && this.joyId !== -1) this.releaseStick();
     this.drawStick(walking);
 
-    const label = mode === 'walk' ? touch.label : mode === 'binoculars' ? 'LOWER' : mode === 'photo' ? '📷' : null;
+    const photo = mode === 'photo';
+    const label = mode === 'walk' ? touch.label : mode === 'binoculars' ? 'LOWER' : null;
     const showButton = mode !== 'none';
-    this.button.setVisible(showButton).setFillStyle(PALETTE.uiAccent, label ? 0.9 : 0.35);
-    this.buttonText.setVisible(showButton).setText(label ?? '').setFontSize(mode === 'photo' ? '26px' : '9px');
+    this.button.setVisible(showButton).setFillStyle(PALETTE.uiAccent, label || photo ? 0.9 : 0.35);
+    this.buttonText.setVisible(showButton && !photo).setText(label ?? '');
+    this.cameraIcon.setVisible(showButton && photo);
     if (!showButton) {
       if (this.buttonId !== -1) this.releaseButton();
       touch.pressed = false;

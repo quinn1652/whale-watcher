@@ -203,10 +203,12 @@ export interface CharLook {
   /** Snow bibs up to the chest in the pants color, and suspenders in this color. */
   bibs?: boolean;
   suspenders?: string;
+  /** A camera with a long telephoto lens on a strap around the neck (Sam's work camera). */
+  camera?: boolean;
 }
 
 export const SAM_LOOK: CharLook = {
-  hair: '#d2552b', skin: '#f6d2b8', top: '#2a6db0', pants: '#2d3440', hairStyle: 'long', freckles: true,
+  hair: '#d2552b', skin: '#f6d2b8', top: '#2a6db0', pants: '#2d3440', hairStyle: 'long', freckles: true, camera: true,
 };
 /** Colin: dark ball cap, big beard, plum fleece, gray suspenders over black snow bibs. */
 export const COLIN_LOOK: CharLook = {
@@ -432,6 +434,32 @@ function drawCharacter(ctx: Ctx, ox: number, dir: Dir, step: number, L: CharLook
     case 'bald':
       p(skin[3], 12, 7, 5, 2);
       break;
+  }
+
+  // Camera on a neck strap: a black body and a long off-white telephoto lens with a dark
+  // focus ring and hood rim. From the front it hangs on the chest with the lens pointing down;
+  // from the side the lens points ahead; from behind her hair hides the strap.
+  if (L.camera) {
+    const body = ['#14161a', '#1e2126', '#2b2f36', '#3b414a'];
+    const lens = ['#a9a69c', '#c9c6bb', '#e2dfd4', '#f3f1ea'];
+    const strap = '#1a1c20';
+    if (dir === 'down') {
+      p(strap, 12, 21, 1, 4); p(strap, 19, 21, 1, 4); // strap down from the neck
+      shadedRect(ctx, ox + 12, 25, 8, 4, body, 1); // body
+      p(body[3], 13, 25, 2, 1); // top-plate glint
+      shadedRect(ctx, ox + 13, 28, 6, 8, lens, 1); // lens barrel hanging down
+      p('#2a2c31', 13, 31, 6, 1); // focus ring
+      p('#2a2c31', 13, 35, 6, 1); // hood rim
+      p(lens[3], 14, 29, 1, 2);
+    } else if (dir === 'side') {
+      p(strap, 16, 21, 1, 3); p(strap, 17, 23, 2, 1); // strap from the neck
+      shadedRect(ctx, ox + 17, 24, 5, 5, body, 1); // body on the chest
+      p(body[3], 17, 24, 2, 1);
+      shadedRect(ctx, ox + 22, 24, 8, 4, lens, 1); // lens pointing ahead
+      p('#2a2c31', 25, 24, 1, 4); // focus ring
+      p('#2a2c31', 29, 24, 1, 4); // hood rim
+      p(lens[3], 23, 25, 2, 1);
+    }
   }
 
   outline(ctx, ox, 0, CHAR_W, CHAR_H);
