@@ -3,7 +3,7 @@ import { pauseMusic, setSong, sfx, tripStartSound, UHOH_S, YAY_S } from '../audi
 import { ART_SCALE, CHAR_H, FONT, SCENES, TILE, WORLD_VIEW_HEIGHT } from '../config';
 import { designZoom } from '../ui/fit';
 import { hint, touch } from '../ui/touch';
-import { SOLID_TILES, GUEST_COUNT } from '../art/pixelArt';
+import { SOLID_TILES, GUEST_COUNT, T } from '../art/pixelArt';
 import { BOAT_LAYOUT, SPOTS, findPath, findTiles, layoutAt, layoutToTileData } from '../data/boatLayout';
 import { routePosition } from '../data/geo';
 import { QUESTIONS, type AnswerKind, type PassengerQuestion } from '../data/questions';
@@ -110,8 +110,8 @@ interface Guest {
   bubble?: Phaser.GameObjects.Image;
   /** Where the guest sits or stands when not wandering, and how they face there. */
   home: { tile: TilePos; x: number; y: number; frame: string; flip: boolean };
-  /** home: in place · walking: following `path` · lingering: at a destination · sick: stopped, about to puke */
-  mode: 'home' | 'walking' | 'lingering' | 'sick';
+  /** home: in place · walking: following `path` · lingering: at a destination · sick: stopped, about to puke · escorted: following Sam to the rail (rough-seas mini-game) */
+  mode: 'home' | 'walking' | 'lingering' | 'sick' | 'escorted';
   /** Tile the guest last stood on (where the next path starts). */
   tile: TilePos;
   /** Remaining waypoints: tile + world position of the feet. */
@@ -125,16 +125,19 @@ interface Guest {
   speed?: number;
   /** Mini-game: this guest is asking for the item (bubble stays until Sam brings it). */
   wants?: Phaser.GameObjects.Image;
+  /** Rough-seas mini-game: seconds until it comes up (green until then). */
+  queasyIn?: number;
   /** Mini-game items the guest got, kept for the rest of the trip. */
   gear: Partial<Record<MiniGameKind, Phaser.GameObjects.Image>>;
 }
 
 // --- Mini-games -------------------------------------------------------------
-// Offered when the whales go down on a long dive: hand out as many items as you can in
-// 30 s. Each trip offers both, one per dive, in random order. The rest of the game
-// (clock, whales, questions, captain) waits while one is on.
+// Offered when the whales go down on a long dive, 30 s each. Blanket run and binocular rush:
+// hand out as many items as you can. Rough seas: walk green guests to the rail before they
+// puke on the deck. Each trip offers two, one per dive: rough seas and one of the other two,
+// in random order. The rest of the game (clock, whales, questions, captain) waits while one is on.
 
-type MiniGameKind = 'blankets' | 'binoculars';
+type MiniGameKind = 'blankets' | 'binoculars' | 'seasick';
 
 interface MiniGameDef {
   title: string;
@@ -144,21 +147,22 @@ interface MiniGameDef {
   /** Banner label (with icon) and the end-of-game dialog speaker. */
   banner: string;
   name: string;
-  /** The tile Sam stands on (or next to) to grab the items. */
-  source: TilePos;
+  /** The tile Sam stands on (or next to) to grab the items (item games only). */
+  source?: TilePos;
   /** Where Sam is put when the game starts, and which way she faces. */
   samStart: TilePos;
   samFacing: 'down' | 'up' | 'left' | 'right';
   /** Textures: the carried item, the guest's request bubble, the item on the guest. */
-  item: string;
+  item?: string;
   bubble: string;
-  worn: string;
+  worn?: string;
   /** Worn item's top, above the guest's feet (world px). */
-  wornY: number;
+  wornY?: number;
   grab: string;
   give: string;
   thanks: string;
-  result: (n: number) => string;
+  /** `missed`: rough seas only, guests who puked on the deck. */
+  result: (n: number, missed: number) => string;
   log: (n: number) => string;
 }
 
@@ -201,6 +205,25 @@ const MINI_GAMES: Record<MiniGameKind, MiniGameDef> = {
       : `${n} pairs!! A boat full of naturalists. Tyson is impressed.`,
     log: (n) => `Binocular rush: ${n} pair${n === 1 ? '' : 's'} handed out`,
   },
+  seasick: {
+    title: '🤢 MINI GAME: ROUGH SEAS! 🤢',
+    intro: "The wind picked up and the swell is BIG. Guests all over the boat are turning green!\n"
+      + `Grab a green guest with ${hint('SPACE', 'the button')} and walk them to the rail, then ${hint('SPACE', 'the button')} again `
+      + 'to send it over the side. Every guest who makes it is a point; every puddle on the deck costs one. 30 seconds!',
+    yes: 'To the rail!',
+    noToast: 'Back to whale spotting. Somebody is going to need a mop.',
+    banner: 'ROUGH SEAS  🤢',
+    name: 'ROUGH SEAS',
+    samStart: SPOTS.station, samFacing: 'down',
+    bubble: 'bubble-sick',
+    grab: 'Help to the rail', give: 'Over the rail!', thanks: '+1 over the side!',
+    result: (n, missed) => (n === 0 ? 'Nobody made it to the rail. The deck has seen things.'
+      : n < 5 ? `${n} guest${n === 1 ? '' : 's'} made it to the rail.`
+      : n < 10 ? `${n} guests made it to the rail! The fish are well fed.`
+      : `${n} guests over the side!! A true professional. Tyson is impressed.`)
+      + (missed ? ` ${missed} didn't make it (-${missed}).` : ' Not a drop on the deck!'),
+    log: (n) => `Rough seas: ${n} guest${n === 1 ? '' : 's'} made it to the rail`,
+  },
 };
 
 interface MiniGame {
@@ -212,6 +235,9 @@ interface MiniGame {
   carrying: number;
   carried: Phaser.GameObjects.Image[];
   spawner: Phaser.Time.TimerEvent;
+  /** Rough seas: guests who puked on the deck, and the one following Sam to the rail. */
+  missed: number;
+  escort?: Guest;
   /** When the opening splash went off (ms into the game), for `npm run verify`. */
   splashAt?: number;
 }
@@ -228,6 +254,15 @@ const MINI_HUSTLE = 1.6;
 /** A whale splash goes off this early in every mini-game (ms). */
 const MINI_CARRY_MAX = 3;
 const MINI_SPLASH_BY_MS = 3000;
+/** Rough seas: a new green guest this often (ms), at most this many at once, this many to start,
+ *  and how long each holds on (s). Grabbing one buys them at least ESCORT_GRACE seconds. */
+const SEASICK_EVERY_MS = 2200;
+const SEASICK_MAX = 3;
+const SEASICK_START = 2;
+const SEASICK_SECONDS: [number, number] = [8, 11];
+const ESCORT_GRACE = 5;
+/** The (double-size) sick bubble sits this far above the guest's feet. */
+const SICK_BUBBLE_Y = 40 * K;
 
 interface Encounter {
   species: Species;
@@ -290,6 +325,13 @@ export class BoatScene extends Phaser.Scene {
   /** "I think I saw a splash!" hints given this trip. */
   private splashHints = 0;
   private boatW = 0;
+  /** The deck tiles, the hull and bow pieces: rough seas squares the boat off (no bow). */
+  private layer!: Phaser.Tilemaps.TilemapLayer;
+  private bowParts: Phaser.GameObjects.GameObject[] = [];
+  /** Rough-seas puddles: they cost a point, but vanish when the mini-game ends (no mopping). */
+  private miniPuddles: Phaser.GameObjects.Image[] = [];
+  private squareHull!: Phaser.GameObjects.Graphics;
+  private savedBow: { x: number; y: number; index: number }[] = [];
   private boatH = 0;
   // Colin (see data/colin.ts). away: below deck · walking: following `colinPath` · busy: working,
   // handing over a snack or jumping · swimming: in the water with the whales.
@@ -333,7 +375,8 @@ export class BoatScene extends Phaser.Scene {
     this.miniGame = null;
     setSong('trip');
     tripStartSound(); // leaving the harbor: a beat of quiet and the guests' "yaaay"
-    this.miniGamesLeft = Phaser.Utils.Array.Shuffle<MiniGameKind>(['blankets', 'binoculars']);
+    // Rough seas every trip, plus one of the other two.
+    this.miniGamesLeft = Phaser.Utils.Array.Shuffle<MiniGameKind>(['seasick', Phaser.Utils.Array.GetRandom<MiniGameKind>(['blankets', 'binoculars'])]);
     this.quietSince = 0;
     this.splashHints = 0;
     this.seaSpeed = CRUISE_SPEED;
@@ -370,10 +413,11 @@ export class BoatScene extends Phaser.Scene {
     const layer = map.createLayer(0, tileset, 0, 0) as Phaser.Tilemaps.TilemapLayer;
     layer.setCollision(SOLID_TILES);
     layer.setDepth(-5);
+    this.layer = layer;
     this.walkable = [...findTiles('.'), ...findTiles('c')];
 
     // Props
-    this.add.image(tileX(SPOTS.binoculars.x), tileY(SPOTS.binoculars.y), 'binoculars').setOrigin(0.5, 1).setDepth(tileY(SPOTS.binoculars.y));
+    this.bowParts.push(this.add.image(tileX(SPOTS.binoculars.x), tileY(SPOTS.binoculars.y), 'binoculars').setOrigin(0.5, 1).setDepth(tileY(SPOTS.binoculars.y)));
     for (const t of SPOTS.toilets) this.add.image(tileX(t.x), tileY(t.y) - 2 * K, 'toilet').setOrigin(0.5, 1).setDepth(tileY(t.y));
     // On the naturalist counter: the blanket basket on the C's top arm, the binocular crate on the bottom one.
     this.add.image(tileX(SPOTS.blanketBasket.x), tileY(SPOTS.blanketBasket.y) - 6 * K, 'basket').setOrigin(0.5, 1).setDepth(tileY(SPOTS.blanketBasket.y) + 1);
@@ -399,7 +443,10 @@ export class BoatScene extends Phaser.Scene {
     // movement off-center and flickering by a pixel as she walked.
     cam.setZoom(this.worldZoom()).setRoundPixels(true);
     this.syncCamera();
-    const onResize = () => cam.setZoom(this.binoculars ? this.binoZoom() : this.worldZoom());
+    const onResize = () => {
+      if (this.wideView()) this.fitBoat(false);
+      else cam.setZoom(this.binoculars ? this.binoZoom() : this.worldZoom());
+    };
     this.scale.on(Phaser.Scale.Events.RESIZE, onResize);
     this.events.on(Phaser.Scenes.Events.POST_UPDATE, this.syncCamera, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -435,6 +482,20 @@ export class BoatScene extends Phaser.Scene {
     };
     this.events.on(Phaser.Scenes.Events.RESUME, onResume);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.RESUME, onResume));
+
+    // Dev: ?scene=Boat&minigame=seasick (or blankets, binoculars) jumps straight into a mini-game,
+    // once the opening announcements are done. Add &loop to start another one each time it ends.
+    const dev = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null;
+    const kind = dev?.get('minigame') as MiniGameKind | null;
+    if (kind && kind in MINI_GAMES) {
+      const waitAndStart = this.time.addEvent({
+        delay: 300, loop: true, callback: () => {
+          if (!this.ui.ready || this.ui.busy || this.miniGame || this.ending) return;
+          if (!dev!.has('loop')) waitAndStart.remove();
+          this.startMiniGame(kind);
+        },
+      });
+    }
   }
 
   /**
@@ -447,6 +508,14 @@ export class BoatScene extends Phaser.Scene {
     const top = -4 * K, bottom = this.boatH + 4 * K, stern = TILE * 2 - 4 * K;
     const v = (x: number, y: number) => new Phaser.Math.Vector2(x, y);
     const hull = this.add.graphics().setDepth(-10);
+    // Rough seas: a plain rectangle, cut off where the bow would start.
+    const end = bow + TILE + 4 * K;
+    this.squareHull = this.add.graphics().setDepth(-10).setVisible(false);
+    this.squareHull.fillStyle(0xf4f6f7, 1).fillPoints([
+      v(stern, top + 10 * K), v(stern + 10 * K, top), v(end, top), v(end, bottom), v(stern + 10 * K, bottom), v(stern, bottom - 10 * K),
+    ], true);
+    this.squareHull.lineStyle(3 * K, 0x1d4e7a, 1).strokePoints([v(stern + 6 * K, bottom - 1.5 * K), v(end, bottom - 1.5 * K)]);
+    this.bowParts = [hull];
     hull.fillStyle(0xf4f6f7, 1).fillPoints([
       v(stern, top + 10 * K), v(stern + 10 * K, top), v(bow + 2 * K, top),
       v(bow + tipY + 14 * K, tipY), v(bow + 2 * K, bottom), v(stern + 10 * K, bottom), v(stern, bottom - 10 * K),
@@ -458,6 +527,7 @@ export class BoatScene extends Phaser.Scene {
     // Bow railing, matching the rail tiles: the top rail 4 px down its tile row, posts below it,
     // a shadow on the deck. From the end of the straight rails to the point.
     const rail = this.add.graphics().setDepth(-4);
+    this.bowParts.push(rail);
     const railY = 4 * K;
     const tip = { x: bow + tipY - railY - 2 * K, y: tipY - 2 * K };
     for (const end of [v(bow, railY), v(bow, (BOAT_LAYOUT.length - 1) * TILE + railY)]) {
@@ -475,12 +545,62 @@ export class BoatScene extends Phaser.Scene {
 
   /** Keep Sam centered (skipped while the binoculars pan the camera). */
   private syncCamera() {
-    if (!this.binoculars) this.cameras.main.centerOn(this.sam.x, this.sam.y - CHAR_H / 2);
+    // (The binoculars and the rough-seas mini-game show the whole boat instead.)
+    if (!this.binoculars && !this.wideView()) this.cameras.main.centerOn(this.sam.x, this.sam.y - CHAR_H / 2);
   }
 
   /** Whole-number zoom closest to showing ~WORLD_VIEW_HEIGHT world pixels. */
   private worldZoom() {
     return Math.max(1, Math.round(this.scale.height / WORLD_VIEW_HEIGHT));
+  }
+
+  /** The rough-seas mini-game plays on the zoomed-out view of the whole boat. */
+  private wideView() {
+    return this.miniGame?.kind === 'seasick';
+  }
+
+  /** The first column of the bow (where the rails start to taper). */
+  private bowCol() {
+    return BOAT_LAYOUT[0].indexOf('\\');
+  }
+
+  /**
+   * Rough seas: the boat becomes a plain rectangle. The bow's tiles go, a straight rail closes
+   * the front (it collides like any rail), and the tapered hull and bow rails hide. `false` puts it back.
+   */
+  private squareOff(on: boolean) {
+    const bc = this.bowCol();
+    if (on) {
+      this.savedBow = [];
+      for (let y = 0; y < BOAT_LAYOUT.length; y++) {
+        for (let x = bc; x < this.layer.layer.width; x++) {
+          this.savedBow.push({ x, y, index: this.layer.getTileAt(x, y)?.index ?? -1 });
+          if (x === bc) this.layer.putTileAt(T.RAIL, x, y);
+          else this.layer.removeTileAt(x, y);
+        }
+      }
+    } else {
+      for (const t of this.savedBow) {
+        if (t.index < 0) this.layer.removeTileAt(t.x, t.y);
+        else this.layer.putTileAt(t.index, t.x, t.y);
+      }
+      this.savedBow = [];
+    }
+    this.bowParts.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(!on));
+    this.squareHull.setVisible(on);
+  }
+
+  /** Zoom so the whole (squared-off) boat fills the screen, under the HUD bar, centered. */
+  private fitBoat(animate: boolean) {
+    const cam = this.cameras.main;
+    const hud = 30 * designZoom(this); // the HUD bar along the top, in screen px
+    const x0 = 2 * TILE - 4 * K, x1 = (this.bowCol() + 1) * TILE + 4 * K; // stern to the new front rail
+    const zoom = Math.min(cam.width / ((x1 - x0) * 1.02), (cam.height - hud * 2) / (this.boatH * 1.06));
+    const cx = (x0 + x1) / 2, cy = this.boatH / 2 - hud / 2 / zoom;
+    if (animate) {
+      cam.pan(cx, cy, 500, 'Sine.easeInOut');
+      cam.zoomTo(zoom, 500);
+    } else cam.setZoom(zoom).centerOn(cx, cy);
   }
 
   /** Zoomed-out binocular view: the whole boat plus sea, matching the lens mask. */
@@ -501,7 +621,9 @@ export class BoatScene extends Phaser.Scene {
     }
     this.seaOffset += this.seaSpeed * dt;
     this.sea.tilePositionX = Math.round(this.seaOffset);
-    this.sea.tilePositionY = Math.round(Math.sin(this.time.now / 1500) * 3 * K);
+    // Rough seas: a bigger, quicker swell.
+    const swell = this.wideView() ? [8 * K, 700] : [3 * K, 1500];
+    this.sea.tilePositionY = Math.round(Math.sin(this.time.now / swell[1]) * swell[0]);
 
     // Encounter whales drift alongside
     this.encounter?.sprites.forEach((s) => (s.x += (this.seaSpeed < 20 * K ? 4 * K : -30 * K) * dt));
@@ -648,10 +770,21 @@ export class BoatScene extends Phaser.Scene {
   private miniGameInteractables(): Interactable[] {
     const run = this.miniGame!;
     const list: Interactable[] = [];
+    if (run.kind === 'seasick') {
+      if (run.escort) {
+        const rail = this.railBesideSam();
+        if (rail) list.push({ label: run.def.give, x: this.sam.x, y: this.sam.y, action: () => this.overTheRail(rail) });
+      } else {
+        for (const g of this.guests) {
+          if (g.queasyIn !== undefined && g.mode === 'home') list.push({ label: run.def.grab, x: g.sprite.x, y: g.sprite.y, action: () => this.grabGuest(g) });
+        }
+      }
+      return list;
+    }
     if (run.carrying < MINI_CARRY_MAX) {
       list.push({
         label: `${run.def.grab} (${run.carrying}/${MINI_CARRY_MAX})`,
-        x: tileX(run.def.source.x), y: tileY(run.def.source.y), action: () => this.grabItem(),
+        x: tileX(run.def.source!.x), y: tileY(run.def.source!.y), action: () => this.grabItem(),
       });
     }
     if (run.carrying > 0) {
@@ -879,7 +1012,7 @@ export class BoatScene extends Phaser.Scene {
   }
 
   /** Mid-stroll, the boat wins: stop, sway, heave over the deck, then shuffle back to sit down. */
-  private guestPukes(g: Guest) {
+  private guestPukes(g: Guest, mini = false) {
     g.pukeIn = undefined;
     g.speed = undefined;
     g.mode = 'sick';
@@ -890,11 +1023,11 @@ export class BoatScene extends Phaser.Scene {
     g.sprite.setFrame('side0').setFlipX(flip).setTint(SICK_TINT);
     const x0 = g.sprite.x, y0 = g.sprite.y;
     this.tweens.add({ targets: g.sprite, x: x0 + K, duration: 90, yoyo: true, repeat: 3, onComplete: () => g.sprite.setX(x0) });
-    this.time.delayedCall(800, () => g.sprite.active && g.mode === 'sick' && this.vomit(g, x0, y0, flip ? -1 : 1));
+    this.time.delayedCall(800, () => g.sprite.active && g.mode === 'sick' && this.vomit(g, x0, y0, flip ? -1 : 1, mini));
   }
 
   /** The heave: lean forward, "HURK!", a stream of chunks arcing onto the deck, a growing puddle. */
-  private vomit(g: Guest, x0: number, y0: number, dir: number) {
+  private vomit(g: Guest, x0: number, y0: number, dir: number, mini = false) {
     const STREAM_MS = 900;
     const mouthX = x0 + dir * 5 * K, mouthY = y0 - 15 * K;
     const landX = x0 + dir * 12 * K, landY = y0;
@@ -907,7 +1040,7 @@ export class BoatScene extends Phaser.Scene {
     this.tweens.add({ targets: hurk, y: hurk.y - 8 * K, alpha: 0, delay: 500, duration: 700, onComplete: () => hurk.destroy() });
 
     // The puddle spreads as the stream lands.
-    const puddle = this.spawnPuke(landX, landY);
+    const puddle = mini ? this.miniPuddle(landX, landY) : this.spawnPuke(landX, landY);
     puddle.setScale(0.2);
     this.tweens.add({ targets: puddle, scale: 1, duration: STREAM_MS + 200, ease: 'Quad.easeOut' });
 
@@ -932,7 +1065,8 @@ export class BoatScene extends Phaser.Scene {
   }
 
   /** Made it: a lean over the rail, the stream goes into the sea. No mop needed. */
-  private overTheSide(g: Guest, d: Dest) {
+  /** `mini`: Sam brought them (rough seas), so no toast or log line of its own. */
+  private overTheSide(g: Guest, d: Dest, mini = false) {
     g.pukeIn = undefined;
     g.mode = 'sick';
     g.sprite.anims.stop();
@@ -955,13 +1089,15 @@ export class BoatScene extends Phaser.Scene {
       },
     });
     this.time.delayedCall(500, () => this.splashAt(landX, landY));
-    this.ui.toast(Phaser.Utils.Array.GetRandom([
+    if (!mini) this.ui.toast(Phaser.Utils.Array.GetRandom([
       'A guest made it to the rail just in time. Over the side it goes.',
       'Textbook: straight to the rail, downwind. The gulls approve.',
       'Someone sprinted for the rail and made it. Respect.',
     ]), true);
-    GameState.addHappiness(-1);
-    GameState.log.push('A seasick guest made it to the rail');
+    if (!mini) {
+      GameState.addHappiness(-1);
+      GameState.log.push('A seasick guest made it to the rail');
+    }
     this.time.delayedCall(2600, () => {
       if (!g.sprite.active || g.mode !== 'sick') return;
       g.dest = undefined;
@@ -1011,6 +1147,14 @@ export class BoatScene extends Phaser.Scene {
     g.question = undefined;
     const bonus = kind === 'sassy' ? '+1 point ⭐ sass star!' : '+1 point';
     await this.ui.dialog([{ text: `${q[kind].reaction}\n\n${bonus}`, starBurst: kind === 'sassy' }]);
+  }
+
+  /** A rough-seas puddle: no toast, no mop. If the mini-game is already over it just fades. */
+  private miniPuddle(x: number, y: number): Phaser.GameObjects.Image {
+    const m = this.add.image(Math.round(x), Math.round(y - 4 * K), 'puke').setDepth(y - 8 * K);
+    if (this.miniGame) this.miniPuddles.push(m);
+    else this.tweens.add({ targets: m, alpha: 0, delay: 1200, duration: 600, onComplete: () => m.destroy() });
+    return m;
   }
 
   /** A puddle at a world position (feet level), or on a random deck tile. */
@@ -1625,11 +1769,21 @@ export class BoatScene extends Phaser.Scene {
       delivered: 0,
       carrying: 0,
       carried: [],
-      spawner: this.time.addEvent({ delay: MINI_ASK_EVERY_MS, loop: true, callback: () => this.guestWants() }),
+      missed: 0,
+      spawner: kind === 'seasick'
+        ? this.time.addEvent({ delay: SEASICK_EVERY_MS, loop: true, callback: () => this.guestGoesGreen() })
+        : this.time.addEvent({ delay: MINI_ASK_EVERY_MS, loop: true, callback: () => this.guestWants() }),
     };
     this.miniGame = run;
     setSong('minigame');
-    for (let i = 0; i < MINI_START_ASKS; i++) this.guestWants();
+    if (kind === 'seasick') {
+      // Zoom out until the boat fills the screen (the minimap steps aside), and let the swell build.
+      this.ui.setSideWidgets(false);
+      this.squareOff(true);
+      this.fitBoat(true);
+      this.cameras.main.shake(400, 0.003);
+      for (let i = 0; i < SEASICK_START; i++) this.guestGoesGreen();
+    } else for (let i = 0; i < MINI_START_ASKS; i++) this.guestWants();
     // A whale splash right at the start, on Sam's side of the boat.
     this.time.delayedCall(Phaser.Math.Between(500, MINI_SPLASH_BY_MS - 300), () => {
       if (this.miniGame !== run) return;
@@ -1683,12 +1837,122 @@ export class BoatScene extends Phaser.Scene {
     this.tweens.add({ targets: b, alpha: 0, y: b.y - 6 * K, duration: 350, onComplete: () => b.destroy() });
   }
 
+  // --- Rough seas -------------------------------------------------------------
+
+  /** A guest anywhere on the boat turns green, with a countdown until it comes up. */
+  private guestGoesGreen() {
+    const run = this.miniGame;
+    if (!run) return;
+    this.cameras.main.shake(250, 0.002); // the boat lurches
+    if (this.guests.filter((g) => g.queasyIn !== undefined).length >= SEASICK_MAX) return;
+    const g = Phaser.Utils.Array.GetRandom(this.guests.filter((x) => x.mode === 'home' && x.queasyIn === undefined && !x.wants && x.home.tile.x < this.bowCol()));
+    if (!g) return;
+    g.queasyIn = Phaser.Math.FloatBetween(...SEASICK_SECONDS);
+    g.sprite.setTint(QUEASY_TINT);
+    // Twice the size: the whole boat is on screen, so everything is small.
+    const bubble = this.add.image(g.sprite.x, g.sprite.y - SICK_BUBBLE_Y, run.def.bubble).setDepth(9999).setScale(2);
+    this.tweens.add({ targets: bubble, y: bubble.y - 4, yoyo: true, repeat: -1, duration: 250 });
+    g.wants = bubble;
+  }
+
+  /** Sam takes a green guest by the arm: they follow her until she finds a rail. */
+  private grabGuest(g: Guest) {
+    const run = this.miniGame;
+    if (!run || run.escort || g.queasyIn === undefined) return;
+    run.escort = g;
+    g.mode = 'escorted';
+    g.queasyIn = Math.max(g.queasyIn, ESCORT_GRACE);
+    // Scooped up and held over her head, sideways: they're not walking anywhere like this.
+    g.sprite.anims.stop();
+    g.sprite.setFrame('side0').setOrigin(0.5, 0.5);
+    this.holdOverhead(g); // (cradled in her arms)
+    sfx('grab');
+    this.floatText(this.sam.x, this.sam.y - CHAR_H - 30 * K, 'Upsy-daisy!', '#ffffff');
+  }
+
+  /** The guest Sam is carrying: cradled across her arms, against her chest (in front of her). */
+  private holdOverhead(g: Guest) {
+    const left = this.facing === 'side' && this.sam.flipX;
+    const y = this.sam.y - CHAR_H * 0.33; // her arms, at chest height (her face shows above them)
+    g.sprite.setAngle(left ? -90 : 90).setFlipX(left)
+      .setPosition(Math.round(this.sam.x), Math.round(y))
+      .setDepth(this.sam.depth + 1);
+    g.wants?.setPosition(Math.round(this.sam.x), Math.round(this.sam.y - CHAR_H - SICK_BUBBLE_Y / 2));
+  }
+
+  /** Back on their feet, at a spot beside Sam. */
+  private putDown(g: Guest, x: number, y: number) {
+    g.sprite.setAngle(0).setOrigin(0.5, 1).setPosition(Math.round(x), Math.round(y)).setDepth(y);
+    g.gear.blankets?.setVisible(true); // their blanket and binoculars are back on
+    g.gear.binoculars?.setVisible(true);
+  }
+
+  /** The rail Sam is standing at (deck tile beside the rail), and which way it is. */
+  private railBesideSam(): Dest | null {
+    const x = Math.floor(this.sam.x / TILE), y = Math.floor((this.sam.y - 1) / TILE);
+    for (const [dx, dy, frame, flip] of [[0, -1, 'up', false], [0, 1, 'down', false], [1, 0, 'side', false], [-1, 0, 'side', true]] as const) {
+      if (layoutAt(x + dx, y + dy) === '#') return { tile: { x, y }, frame, flip, kind: 'rail' };
+    }
+    return null;
+  }
+
+  /** At the rail: the guest steps up beside Sam and it goes over the side. +1, and they're done. */
+  private overTheRail(rail: Dest) {
+    const run = this.miniGame;
+    const g = run?.escort;
+    if (!run || !g) return;
+    run.escort = undefined;
+    this.clearWants(g);
+    g.queasyIn = undefined;
+    // Beside Sam, along the rail.
+    const along = rail.frame === 'side' ? [0, 10 * K] : [12 * K, 0];
+    this.putDown(g, this.sam.x + along[0], this.sam.y + along[1]);
+    g.tile = rail.tile;
+    g.sprite.setFrame(`${rail.frame}0`).setFlipX(rail.flip);
+    this.overTheSide(g, rail, true);
+    run.delivered++;
+    GameState.score += 1;
+    GameState.addHappiness(2);
+    sfx('give');
+    this.floatText(g.sprite.x, g.sprite.y - 30 * K, run.def.thanks, '#f2b134');
+  }
+
+  /** Too late: it comes up on the deck. -1 point (the puddle goes when the mini-game ends). */
+  private queasyPukes(g: Guest) {
+    const run = this.miniGame!;
+    this.clearWants(g, false);
+    g.queasyIn = undefined;
+    if (run.escort === g) {
+      run.escort = undefined;
+      // Down they go, right beside her; they'll walk home later from the tile Sam was on.
+      this.putDown(g, this.sam.x + 12 * K, this.sam.y);
+      g.tile = { x: Math.floor(this.sam.x / TILE), y: Math.floor((this.sam.y - 1) / TILE) };
+    }
+    run.missed++;
+    GameState.score = Math.max(0, GameState.score - 1);
+    sfx('wrong');
+    this.floatText(g.sprite.x, g.sprite.y - 30 * K, '-1', '#e8766a');
+    this.guestPukes(g, true);
+  }
+
+  /** Countdowns for the green guests; the one Sam is leading trails behind her. */
+  private updateSeasick(run: MiniGame, dt: number) {
+    for (const g of this.guests) {
+      if (g.queasyIn === undefined) continue;
+      g.queasyIn -= dt;
+      if (g.queasyIn < 3) g.sprite.setTint(SICK_TINT); // nearly there: properly green
+      g.wants?.setX(Math.round(g.sprite.x));
+      if (g.queasyIn <= 0) this.queasyPukes(g);
+    }
+    if (run.escort) this.holdOverhead(run.escort);
+  }
+
   private grabItem() {
     const run = this.miniGame;
     if (!run || run.carrying >= MINI_CARRY_MAX) return;
     run.carrying++;
     sfx('grab');
-    run.carried.push(this.add.image(this.sam.x, this.sam.y, run.def.item).setOrigin(0.5, 1).setDepth(9998 + run.carried.length * 0.01));
+    run.carried.push(this.add.image(this.sam.x, this.sam.y, run.def.item!).setOrigin(0.5, 1).setDepth(9998 + run.carried.length * 0.01));
     if (run.carrying === MINI_CARRY_MAX) this.floatText(this.sam.x, this.sam.y - CHAR_H - 18 * K, 'Arms full!', '#ffffff');
   }
 
@@ -1700,7 +1964,7 @@ export class BoatScene extends Phaser.Scene {
     run.carried.pop()?.destroy();
     run.delivered++;
     this.clearWants(g);
-    g.gear[run.kind] = this.add.image(g.sprite.x, g.sprite.y, run.def.worn).setOrigin(0.5, 0);
+    g.gear[run.kind] = this.add.image(g.sprite.x, g.sprite.y, run.def.worn!).setOrigin(0.5, 0);
     GameState.score += 1;
     GameState.addHappiness(2);
     this.floatText(g.sprite.x, g.sprite.y - 30 * K, run.def.thanks, '#f2b134');
@@ -1710,12 +1974,16 @@ export class BoatScene extends Phaser.Scene {
   private updateMiniGame() {
     for (const g of this.guests) {
       // Blanket over the shoulders, binoculars on top of it on their strap.
-      g.gear.blankets?.setPosition(Math.round(g.sprite.x), Math.round(g.sprite.y - MINI_GAMES.blankets.wornY)).setDepth(g.sprite.depth + 0.5);
-      g.gear.binoculars?.setPosition(Math.round(g.sprite.x), Math.round(g.sprite.y - MINI_GAMES.binoculars.wornY)).setDepth(g.sprite.depth + 0.6);
+      g.gear.blankets?.setPosition(Math.round(g.sprite.x), Math.round(g.sprite.y - MINI_GAMES.blankets.wornY!)).setDepth(g.sprite.depth + 0.5);
+      g.gear.binoculars?.setPosition(Math.round(g.sprite.x), Math.round(g.sprite.y - MINI_GAMES.binoculars.wornY!)).setDepth(g.sprite.depth + 0.6);
+      // Lying in Sam's arms, upright gear would float above them: it's tucked away until they're set down.
+      const carried = g.mode === 'escorted';
+      g.gear.blankets?.setVisible(!carried);
+      g.gear.binoculars?.setVisible(!carried);
     }
     const run = this.miniGame;
     if (!run) return;
-    // A little stack on her head, a few pixels per item.
+    if (run.kind === 'seasick' && this.ui.ready && !this.ui.busy) this.updateSeasick(run, this.game.loop.delta / 1000);
     // A little stack on her head, a few pixels per item.
     run.carried.forEach((c, i) => c.setPosition(Math.round(this.sam.x), Math.round(this.sam.y - CHAR_H + 2 - i * 5 * K)));
     const left = Math.max(0, Math.ceil((run.endsAt - this.time.now) / 1000));
@@ -1733,28 +2001,48 @@ export class BoatScene extends Phaser.Scene {
     this.guests.forEach((g) => {
       this.clearWants(g, false);
       g.bubble?.setVisible(true);
+      // Rough seas: the swell drops, the green fades, whoever Sam was leading goes back to their spot.
+      if (g.queasyIn !== undefined) {
+        g.queasyIn = undefined;
+        g.sprite.clearTint();
+      }
     });
+    if (run.escort) {
+      const g = run.escort;
+      this.putDown(g, this.sam.x + 12 * K, this.sam.y);
+      g.tile = { x: Math.floor(this.sam.x / TILE), y: Math.floor((this.sam.y - 1) / TILE) };
+      if (!this.walkGuest(g, g.home.tile, 'back')) this.sendHome(g);
+    }
+    if (run.kind === 'seasick') {
+      this.cameras.main.zoomTo(this.worldZoom(), 400); // syncCamera follows Sam again
+      this.ui.setSideWidgets(true);
+      this.squareOff(false);
+      // The swell is over and the boat is back as it was: the deck dries off, nothing to mop.
+      for (const m of this.miniPuddles) this.tweens.add({ targets: m, alpha: 0, duration: 400, onComplete: () => m.destroy() });
+      this.miniPuddles = [];
+    }
     this.ui.setBanner(null);
     const n = run.delivered;
     GameState.log.push(run.def.log(n));
     if (this.ending) return;
     // A beat of quiet for the verdict: the guests cheer a good run, "uh-oh" for a poor one.
-    pauseMusic((n >= 5 ? YAY_S : UHOH_S) * 1000);
-    sfx(n >= 5 ? 'yay' : 'uhoh');
-    this.ui.dialog([{ speaker: run.def.name, text: run.def.result(n) }], undefined, { silent: true });
+    const good = n >= 5 && n > run.missed;
+    pauseMusic((good ? YAY_S : UHOH_S) * 1000);
+    sfx(good ? 'yay' : 'uhoh');
+    this.ui.dialog([{ speaker: run.def.name, text: run.def.result(n, run.missed) }], undefined, { silent: true });
     if (n >= 10) GameState.addMorale(5);
   }
 
   private floatText(x: number, y: number, text: string, color: string) {
     const t = this.add.text(x, y, text, { fontFamily: FONT.pixel, fontSize: `${5 * K}px`, color, stroke: '#0b2233', strokeThickness: 2 * K })
-      .setOrigin(0.5, 1).setDepth(9999);
+      .setOrigin(0.5, 1).setDepth(9999).setScale(this.wideView() ? 2 : 1); // readable on the zoomed-out boat
     this.tweens.add({ targets: t, y: y - 10 * K, alpha: 0, delay: 400, duration: 700, onComplete: () => t.destroy() });
   }
 
   /** Full-screen chart ([M]). Not while a dialog, the binoculars or the trip end is on screen. */
   openChart() {
     // (Also reached by tapping the minimap, which stays clickable under the photo overlays.)
-    if (!this.scene.isActive() || !this.ui.ready || this.ui.busy || this.binoculars || this.ending) return;
+    if (!this.scene.isActive() || !this.ui.ready || this.ui.busy || this.binoculars || this.ending || this.wideView()) return;
     this.ui.setPrompt(null);
     this.scene.launch(SCENES.Chart);
     this.scene.pause();

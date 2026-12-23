@@ -636,6 +636,16 @@ function makeProps(scene: Phaser.Scene) {
     const c = '#e67e22';
     px(ctx, c, 9, 3, 3, 8); px(ctx, c, 9, 13, 3, 2);
   });
+  // "I feel sick": a green, queasy face with a wavy mouth.
+  bubble('bubble-sick', (ctx) => {
+    ellipsePx(ctx, '#7fc24a', 10, 8, 5.5, 5.5);
+    ellipsePx(ctx, '#a6dd6b', 9, 7, 3.5, 3.5);
+    const ink = '#1b3a12';
+    px(ctx, ink, 7, 6, 2, 1); px(ctx, ink, 12, 6, 2, 1); // squeezed-shut eyes
+    px(ctx, ink, 6, 11, 1, 1); px(ctx, ink, 7, 10, 1, 1); px(ctx, ink, 8, 11, 1, 1); px(ctx, ink, 9, 10, 1, 1);
+    px(ctx, ink, 10, 11, 1, 1); px(ctx, ink, 11, 10, 1, 1); px(ctx, ink, 12, 11, 1, 1); px(ctx, ink, 13, 10, 1, 1);
+    px(ctx, '#5c9a30', 5, 8, 1, 2); px(ctx, '#5c9a30', 15, 8, 1, 2); // cheeks
+  });
   // "I'm cold": a folded red plaid blanket.
   bubble('bubble-blanket', (ctx) => foldedBlanket(ctx, 4, 4, 12, 9));
 

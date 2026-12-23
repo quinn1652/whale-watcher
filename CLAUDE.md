@@ -21,7 +21,7 @@ npm run map:data    # re-download OSM coastline → src/data/coastline.json (rar
 ```
 
 Dev URLs: `?scene=Boat`, `?scene=Chart`, `?scene=Photo&whaleId=J27`,
-`?scene=Identify&whaleId=T65A&quality=0.4` (add `&view=eye` or `&view=fluke`), `?export=sam` (downloads the procedural sprite sheet
+`?scene=Identify&whaleId=T65A&quality=0.4` (add `&view=eye` or `&view=fluke`), `?scene=Boat&minigame=seasick` (or `blankets`/`binoculars`; add `&loop` to replay it), `?export=sam` (downloads the procedural sprite sheet
 as a drawing template). In dev builds `window.__game` is the Phaser game, and `window.__map`
 exposes the route and chart helpers (used by the `map` check).
 

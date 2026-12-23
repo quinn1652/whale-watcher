@@ -60,9 +60,11 @@ export class UIScene extends Phaser.Scene {
     this.add.rectangle(0, 0, width, 30, PALETTE.uiPanel, 0.9).setOrigin(0);
     this.hudText = this.add.text(10, 9, '', TEXT.small);
 
+    const before = this.children.list.length;
     const mapBottom = this.drawMinimap();
     // music on/off, under the minimap and the Menu button
     musicToggle(this, UIScene.MM.x + UIScene.MM.w + 10, mapBottom + 6, 1);
+    this.sideWidgets = this.children.list.slice(before);
 
     this.prompt = this.add.text(width / 2, 380, '', { ...TEXT.h2, fontSize: textPx(14) }).setOrigin(0.5);
     this.banner = this.add.text(width / 2, 48, '', { ...TEXT.h2, fontSize: textPx(16), color: '#f2b134' }).setOrigin(0.5).setVisible(false);
@@ -102,6 +104,19 @@ export class UIScene extends Phaser.Scene {
 
   /** Minimap window in design px; shows MM.w / CLOSEUP_PX chart px (≈10 km) around the boat. */
   private static readonly MM = { x: 790, y: 44, w: 160, h: 150 };
+
+  /** The minimap, the Menu button and the sound toggle down the right side. */
+  private sideWidgets: Phaser.GameObjects.GameObject[] = [];
+
+  /** Hide them while the whole boat is on screen (rough seas): they'd cover the bow. P/Esc still pause. */
+  setSideWidgets(visible: boolean) {
+    for (const o of this.sideWidgets) {
+      (o as unknown as Phaser.GameObjects.Components.Visible).setVisible?.(visible);
+      if (o.input) o.input.enabled = visible;
+      // (makeButton is a container: its background holds the input)
+      if (o instanceof Phaser.GameObjects.Container) o.each((c: Phaser.GameObjects.GameObject) => c.input && (c.input.enabled = visible));
+    }
+  }
 
   /** Draws the minimap and the Menu button under it; returns the button's bottom (design px). */
   private drawMinimap() {

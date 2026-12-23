@@ -1,6 +1,7 @@
 // Individual checks. Each takes (browser, baseUrl), saves screenshots to .shots/,
 // and records failures via check(). Add new checks here and register them in run.mjs.
 
+import path from 'node:path';
 import { OUT, check, openPage, shot, sleep } from './lib.mjs';
 
 const TILE = 32; // keep in sync with src/config.ts (16 * ART_SCALE)
@@ -1032,7 +1033,95 @@ export async function minigames(browser, base) {
     await page.keyboard.press('Enter');
     await sleep(400);
   }
+
+  // Rough seas: zoomed out on the whole boat, green guests anywhere, walk them to a rail.
+  for (let i = 0; i < 6 && (await boat(`return b.ui.busy;`)); i++) { await page.keyboard.press('Enter'); await sleep(400); }
+  const zoomBefore = await boat(`return b.cameras.main.zoom;`);
+  await boat(`b.startMiniGame('seasick');`);
+  await sleep(900);
+  let rs = JSON.parse(await boat(`const cam = b.cameras.main, v = cam.worldView, bc = b.bowCol(), T = ${TILE};
+    return JSON.stringify({ zoom: cam.zoom,
+    fill: ((bc + 1) * T - 2 * T) / v.width, inX: v.x <= 2 * T && v.right >= (bc + 1) * T, inY: v.y <= 0 && v.bottom >= b.boatH,
+    square: b.layer.getTileAt(bc, 6)?.collides === true && !b.layer.getTileAt(bc + 1, 6) && !b.bowParts.some((o) => o.visible),
+    map: b.ui.sideWidgets.some((o) => o.visible),
+    green: b.guests.filter((g) => g.queasyIn !== undefined).length, bubbles: b.guests.filter((g) => g.wants).length });`));
+  check(rs.zoom < zoomBefore && rs.inX && rs.inY && rs.fill > 0.93, `rough seas: the whole boat fills the screen (zoom ${zoomBefore} → ${rs.zoom.toFixed(2)}, ${Math.round(rs.fill * 100)}% of the width)`);
+  check(!rs.map, 'rough seas: the minimap and buttons step aside');
+  check(rs.square, 'rough seas: the bow is cut off, a straight rail closes the front');
+  check(rs.green >= 2 && rs.bubbles === rs.green, `rough seas: guests turn green with a sick bubble (${rs.green})`);
+  // Over the whole boat: let a few more go green, some should be outside the cabin.
+  await boat(`for (let i = 0; i < 6; i++) b.guestGoesGreen();`);
+  const greenMax = await boat(`return b.guests.filter((g) => g.queasyIn !== undefined).length;`);
+  check(greenMax <= 3, `rough seas: at most 3 guests green at once (${greenMax})`);
+  rs = JSON.parse(await boat(`return JSON.stringify({ outside: b.guests.filter((g) => g.queasyIn !== undefined && !b.guestInside(g)).length,
+    inside: b.guests.filter((g) => g.queasyIn !== undefined && b.guestInside(g)).length });`));
+  await shot(page, 'minigame-seasick');
+  check(rs.outside + rs.inside >= 3, `rough seas: green guests all over the boat (${rs.inside} in the cabin, ${rs.outside} outside)`);
+  // Grab one: they follow Sam.
+  const grabbed = JSON.parse(await boat(`
+    const g = b.guests.find((o) => o.queasyIn !== undefined && o.mode === 'home');
+    g.queasyIn = 30;
+    if (!g.gear.blankets) g.gear.blankets = b.add.image(g.sprite.x, g.sprite.y, 'blanket-worn').setOrigin(0.5, 0); // a blanket from the earlier game
+    b.sam.body.reset(g.sprite.x + 10, g.sprite.y);
+    const label = b.nearestInteractable()?.label;
+    b.nearestInteractable()?.action();
+    return JSON.stringify({ i: b.guests.indexOf(g), label, mode: g.mode, escort: b.miniGame.escort === g });`));
+  check(grabbed.label === 'Help to the rail' && grabbed.mode === 'escorted' && grabbed.escort, `rough seas: Sam grabs a green guest (${JSON.stringify(grabbed)})`);
+  await page.keyboard.down('ArrowLeft'); await sleep(400); await page.keyboard.up('ArrowLeft');
+  const held = JSON.parse(await boat(`const g = b.guests[${grabbed.i}]; return JSON.stringify({ dx: Math.abs(g.sprite.x - b.sam.x), above: b.sam.y - g.sprite.y, angle: g.sprite.angle, moved: b.sam.x, gear: g.gear.blankets.visible });`));
+  check(held.dx <= 8 && held.above > 10 && held.above < 40 && Math.abs(held.angle) === 90 && !held.gear, `rough seas: Sam carries the guest in her arms as she walks (${JSON.stringify(held)})`);
+  await shot(page, 'minigame-seasick-carry');
+  { // a close-up of Sam with the guest in her arms, to eyeball that they touch
+    const c = JSON.parse(await boat(`const cam = b.cameras.main, z = cam.zoom / b.scale.zoom;
+      return JSON.stringify({ x: (b.sam.x - cam.worldView.x) * z, y: (b.sam.y - cam.worldView.y) * z, z });`));
+    await page.screenshot({ path: path.join(OUT, 'minigame-seasick-carry-zoom.png'),
+      clip: { x: c.x - 40, y: c.y - 70, width: 80, height: 80, scale: 6 } });
+  }
+  // To the rail: over the side, +1.
+  const railed = JSON.parse(await boat(`
+    const d = b.guestDestinations().rail.find((r) => !b.guests.some((o) => o.home.tile.x === r.tile.x && o.home.tile.y === r.tile.y));
+    b.sam.body.reset(${TILE} * d.tile.x + ${TILE} / 2, ${TILE} * d.tile.y + ${TILE} - 4);
+    const before = window.__state.score, messes = b.messes.length;
+    const it = b.nearestInteractable();
+    it?.action();
+    const g = b.guests[${grabbed.i}];
+    return JSON.stringify({ label: it?.label, gained: window.__state.score - before, delivered: b.miniGame.delivered, mode: g.mode, messes: b.messes.length - messes, escort: !!b.miniGame.escort, upright: g.sprite.angle === 0 && g.gear.blankets.visible });`));
+  check(railed.label === 'Over the rail!' && railed.gained === 1 && railed.delivered === 1 && railed.mode === 'sick' && railed.messes === 0 && !railed.escort && railed.upright,
+    `rough seas: at the rail it goes over the side, +1, no mess (${JSON.stringify(railed)})`);
+  await sleep(400);
+  await shot(page, 'minigame-seasick-rail');
+  // Too late: one pukes on the deck, -1 and a puddle (gone after the mini-game).
+  const late = JSON.parse(await boat(`
+    const g = b.guests.find((o) => o.queasyIn !== undefined && o.mode === 'home');
+    g.queasyIn = 0.01;
+    return JSON.stringify({ score: window.__state.score, messes: b.messes.length, puddles: b.miniPuddles.length });`));
+  await sleep(1500);
+  const after = JSON.parse(await boat(`return JSON.stringify({ score: window.__state.score, messes: b.messes.length, puddles: b.miniPuddles.length, missed: b.miniGame.missed });`));
+  check(after.missed === 1 && after.score === Math.max(0, late.score - 1) && after.puddles === late.puddles + 1 && after.messes === late.messes,
+    `rough seas: a guest who doesn't make it pukes on the deck, -1 (${JSON.stringify({ late, after })})`);
+  // The end: zoom back in, no green left, the report counts both.
+  await boat(`b.miniGame.endsAt = b.time.now + 100;`);
+  await sleep(1200);
+  rs = JSON.parse(await boat(`return JSON.stringify({ on: !!b.miniGame, puddles: b.miniPuddles.length, onDeck: b.children.list.filter((o) => o.texture?.key === 'puke' && o.active).length, messes: b.messes.length, zoom: b.cameras.main.zoom, world: b.worldZoom(), green: b.guests.filter((g) => g.queasyIn !== undefined).length,
+    text: b.ui.children.list.filter((o) => o.type === 'Text' && o.visible).map((o) => o.text).join(' | ') });`));
+  check(!rs.on && rs.zoom === rs.world && rs.green === 0, `rough seas: ends on time, zooms back in, nobody's green (${rs.zoom})`);
+  check(rs.puddles === 0 && rs.onDeck === rs.messes && rs.messes === after.messes, `rough seas: its puddles are gone, nothing to mop (${rs.onDeck} on deck, ${rs.messes} to mop)`);
+  check(await boat(`return b.ui.sideWidgets.every((o) => o.visible);`), 'rough seas: the minimap and buttons come back');
+  check(await boat(`return !!b.layer.getTileAt(b.bowCol() + 1, 6) && b.bowParts.every((o) => o.visible) && !b.squareHull.visible;`), 'rough seas: the bow is back');
+  check(/made it to the rail/.test(rs.text) && /didn't make it/.test(rs.text), 'rough seas: the report counts the rail and the deck');
+  await shot(page, 'minigame-seasick-end');
   await page.close();
+
+  // Dev URL: straight into a mini-game.
+  const direct = await openPage(browser, base, '?scene=Boat&minigame=seasick');
+  let kindNow = null;
+  for (let i = 0; i < 30 && !kindNow; i++) {
+    await sleep(300);
+    kindNow = await direct.evaluate(`window.__game.scene.getScene('Boat')?.miniGame?.kind ?? null`);
+    if (!kindNow && (await direct.evaluate(`window.__game.scene.getScene('UI')?.busy`))) await direct.keyboard.press('Enter');
+  }
+  check(kindNow === 'seasick', `?scene=Boat&minigame=seasick starts it right away (${kindNow})`);
+  await direct.close();
 }
 
 /** Whale sightings: simulate whole trips minute by minute; every trip gets whales, most get several. */
