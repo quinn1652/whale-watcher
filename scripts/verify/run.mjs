@@ -29,6 +29,7 @@ const CHECKS = {
   minigames: checks.minigames,
   sightings: checks.sightings,
   newtrip: checks.newtrip,
+  music: checks.music,
   startup: checks.startup,
   touch: checks.touch,
   mobile: checks.mobile,

@@ -4,7 +4,8 @@ import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../confi
 import { GameState } from '../state/GameState';
 import { hint, needsHomeScreen } from '../ui/touch';
 import { giftUnlocked } from '../state/save';
-import { makeButton } from '../ui/widgets';
+import { makeButton, musicToggle } from '../ui/widgets';
+import { menuMusic } from '../audio/music';
 
 export class TitleScene extends Phaser.Scene {
   private sea!: Phaser.GameObjects.TileSprite;
@@ -15,6 +16,7 @@ export class TitleScene extends Phaser.Scene {
 
   create() {
     fitToDesign(this, { backdrop: PALETTE.seaDark });
+    menuMusic(this);
     const width = GAME_WIDTH, height = GAME_HEIGHT;
     this.sea = this.add.tileSprite(-width, -height, width * 1.5, height * 1.5, 'sea').setOrigin(0).setScale(2);
 
@@ -52,8 +54,9 @@ export class TitleScene extends Phaser.Scene {
       this.scene.launch(SCENES.Help, { from: SCENES.Title });
       this.scene.pause();
     }, 240).setName('help-button');
+    const music = musicToggle(this, 14, 14, 0);
     const go = (p?: Phaser.Input.Pointer) => {
-      if (p && [giftButton, helpButton].some((b) => b?.getBounds().contains(p.worldX, p.worldY))) return;
+      if (p && [giftButton, helpButton, music].some((b) => b?.getBounds().contains(p.worldX, p.worldY))) return;
       if (started) return;
       started = true;
       GameState.reset();

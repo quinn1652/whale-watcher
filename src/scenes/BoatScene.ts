@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { pauseMusic, setSong, sfx } from '../audio/music';
 import { ART_SCALE, CHAR_H, FONT, SCENES, TILE, WORLD_VIEW_HEIGHT } from '../config';
 import { designZoom } from '../ui/fit';
 import { hint, touch } from '../ui/touch';
@@ -308,6 +309,8 @@ export class BoatScene extends Phaser.Scene {
   private colinSwimmer: Phaser.GameObjects.Image | null = null;
   /** Sam's sugar rush ends at this time (scene ms). */
   private sugarUntil = 0;
+  private wasRushing = false;
+  private nextPatter = 0;
   /** Unrounded sea scroll; the tileSprite gets whole-texel offsets so it doesn't shimmer. */
   private seaOffset = 0;
 
@@ -328,6 +331,7 @@ export class BoatScene extends Phaser.Scene {
     this.scriptSpotted = false;
     this.scriptPhotographed = false;
     this.miniGame = null;
+    setSong('trip');
     this.miniGamesLeft = Phaser.Utils.Array.Shuffle<MiniGameKind>(['blankets', 'binoculars']);
     this.quietSince = 0;
     this.splashHints = 0;
@@ -348,6 +352,7 @@ export class BoatScene extends Phaser.Scene {
     this.colinVisited = false;
     this.colinSwimmer = null;
     this.sugarUntil = 0;
+    this.wasRushing = false;
 
     const data = layoutToTileData();
     this.boatW = data[0].length * TILE;
@@ -544,6 +549,14 @@ export class BoatScene extends Phaser.Scene {
       if (push > 0.2) v.set(touch.x, touch.y).normalize().scale(speed * Math.min(1, (push - 0.2) / 0.5));
     }
     this.sam.setVelocity(v.x, v.y);
+    // Sugar rush sounds: quick little footsteps while she runs, and a slide down when it wears off.
+    const rushing = this.time.now < this.sugarUntil;
+    if (rushing && v.lengthSq() > 0 && this.time.now >= this.nextPatter) {
+      sfx('patter');
+      this.nextPatter = this.time.now + 105;
+    }
+    if (this.wasRushing && !rushing) sfx('rushEnd');
+    this.wasRushing = rushing;
 
     if (v.lengthSq() === 0) {
       this.sam.anims.stop();
@@ -571,6 +584,10 @@ export class BoatScene extends Phaser.Scene {
     if (!target) return this.ui.setHold(null);
     if (target.holdMs) {
       if (this.keys.E.isDown || this.keys.SPACE.isDown || touch.held) {
+        // a scrub (or mop swish) every ~200 ms while holding, starting right away
+        if (Math.floor(this.holdMs / 200) !== Math.floor((this.holdMs + dtMs) / 200) || this.holdMs === 0) {
+          sfx(target.label.startsWith('Scrub') ? 'scrub' : 'mop');
+        }
         this.holdMs += dtMs;
         this.ui.setHold(this.holdMs / target.holdMs);
         if (this.holdMs >= target.holdMs) {
@@ -975,7 +992,7 @@ export class BoatScene extends Phaser.Scene {
     // Always one correct and one sassy answer, in a fresh order every time.
     const kinds = Phaser.Utils.Array.Shuffle<AnswerKind>(['correct', 'sassy']);
     this.answerOrder = kinds;
-    const pick = await this.ui.dialog([{ speaker: q.asker, text: `"${q.question}"` }], kinds.map((k) => q[k].text));
+    const pick = await this.ui.dialog([{ speaker: q.asker, text: `"${q.question}"` }], kinds.map((k) => q[k].text), { silent: true }); // guests make no sounds
     const kind = kinds[pick];
     if (!kind) return;
     if (kind === 'correct') {
@@ -1227,6 +1244,7 @@ export class BoatScene extends Phaser.Scene {
     treat.destroy();
     if (pick === 0) {
       this.sugarUntil = this.time.now + SUGAR_MS;
+      sfx('rush');
       GameState.score += 10;
       this.floatText(this.sam.x, this.sam.y - CHAR_H - 4 * K, `${snack.emoji} SUGAR RUSH!`, '#f2b134');
     } else if (pick === 1) {
@@ -1443,6 +1461,7 @@ export class BoatScene extends Phaser.Scene {
   private async spotted(x: number, y: number) {
     // A blow still fading on screen after the whales left (or a second quick click): nothing to call in.
     if (!this.whalesOut) return;
+    sfx('yay'); // just the cheer: no points blip, no dialog blip
     const species = this.whalesOut.species;
     this.whalesOut = null;
     this.setBinoculars(false);
@@ -1457,7 +1476,7 @@ export class BoatScene extends Phaser.Scene {
     await this.ui.dialog([
       { speaker: 'SAM (on the PA)', text: `Blow! Whales at ${hour} o'clock, folks!` },
       { speaker: 'TYSON', text: `Nice spot, Sam. Slowing down — we'll keep our distance and let them come by on the ${side} side.` },
-    ]);
+    ], undefined, { silent: true });
     const curated = this.script && !this.scriptSpotted && species === this.script.species ? this.script : null;
     if (curated) this.scriptSpotted = true;
     this.startEncounter(species, side, curated?.whaleId);
@@ -1608,6 +1627,7 @@ export class BoatScene extends Phaser.Scene {
       spawner: this.time.addEvent({ delay: MINI_ASK_EVERY_MS, loop: true, callback: () => this.guestWants() }),
     };
     this.miniGame = run;
+    setSong('minigame');
     for (let i = 0; i < MINI_START_ASKS; i++) this.guestWants();
     // A whale splash right at the start, on Sam's side of the boat.
     this.time.delayedCall(Phaser.Math.Between(500, MINI_SPLASH_BY_MS - 300), () => {
@@ -1666,6 +1686,7 @@ export class BoatScene extends Phaser.Scene {
     const run = this.miniGame;
     if (!run || run.carrying >= MINI_CARRY_MAX) return;
     run.carrying++;
+    sfx('grab');
     run.carried.push(this.add.image(this.sam.x, this.sam.y, run.def.item).setOrigin(0.5, 1).setDepth(9998 + run.carried.length * 0.01));
     if (run.carrying === MINI_CARRY_MAX) this.floatText(this.sam.x, this.sam.y - CHAR_H - 18 * K, 'Arms full!', '#ffffff');
   }
@@ -1674,6 +1695,7 @@ export class BoatScene extends Phaser.Scene {
     const run = this.miniGame;
     if (!run || run.carrying <= 0 || !g.wants) return;
     run.carrying--;
+    sfx('give');
     run.carried.pop()?.destroy();
     run.delivered++;
     this.clearWants(g);
@@ -1704,6 +1726,7 @@ export class BoatScene extends Phaser.Scene {
     const run = this.miniGame;
     if (!run) return;
     this.miniGame = null;
+    setSong('trip');
     run.spawner.remove();
     run.carried.forEach((c) => c.destroy());
     this.guests.forEach((g) => {
@@ -1714,7 +1737,10 @@ export class BoatScene extends Phaser.Scene {
     const n = run.delivered;
     GameState.log.push(run.def.log(n));
     if (this.ending) return;
-    this.ui.dialog([{ speaker: run.def.name, text: run.def.result(n) }]);
+    // A beat of quiet for the verdict: the guests cheer a good run, "uh-oh" for a poor one.
+    pauseMusic(2200);
+    sfx(n >= 5 ? 'yay' : 'uhoh');
+    this.ui.dialog([{ speaker: run.def.name, text: run.def.result(n) }], undefined, { silent: true });
     if (n >= 10) GameState.addMorale(5);
   }
 

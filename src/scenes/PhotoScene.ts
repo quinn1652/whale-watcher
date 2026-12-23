@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { sfx } from '../audio/music';
 import { designZoom, fitToDesign } from '../ui/fit';
 import { hint, touch } from '../ui/touch';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
@@ -465,6 +466,7 @@ export class PhotoScene extends Phaser.Scene {
         if (t >= 0.85 && !w.blown) {
           w.blown = true; // reuse as "re-entry splash done"
           this.bigSplash(w.x + facing * 70 * w.scale, w.water, w.scale * 1.3, w.c);
+          sfx('splash');
           this.cameras.main.shake(180, 0.003);
         }
       } else {
@@ -1084,6 +1086,7 @@ export class PhotoScene extends Phaser.Scene {
   private snap() {
     if (this.finished || this.shotsLeft <= 0) return;
     this.shotsLeft--;
+    sfx('shutter');
     const vx = this.viewfinder.x, vy = this.viewfinder.y;
     // The frame as it is right now, before the flash.
     const photo: TakenPhoto = { key: this.capture(vx, vy), whales: [] };

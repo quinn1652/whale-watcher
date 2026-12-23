@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { sfx } from '../audio/music';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { LOCATIONS } from '../data/locations';
 import { routePath, routePosition } from '../data/geo';
@@ -6,7 +7,7 @@ import { CHART_H, CHART_W, snapToWater, toChart, type Pt } from '../map/chart';
 import { CHART_KEY } from '../art/chartArt';
 import { CLOSEUP_PX } from '../art/whaleArt';
 import { GameState } from '../state/GameState';
-import { makeButton, panel, toast } from '../ui/widgets';
+import { makeButton, musicToggle, panel, toast } from '../ui/widgets';
 import { fitToDesign } from '../ui/fit';
 import { hint } from '../ui/touch';
 import type { BoatScene } from './BoatScene';
@@ -59,7 +60,9 @@ export class UIScene extends Phaser.Scene {
     this.add.rectangle(0, 0, width, 30, PALETTE.uiPanel, 0.9).setOrigin(0);
     this.hudText = this.add.text(10, 9, '', TEXT.small);
 
-    this.drawMinimap();
+    const mapBottom = this.drawMinimap();
+    // music on/off, under the minimap and the Menu button
+    musicToggle(this, UIScene.MM.x + UIScene.MM.w + 10, mapBottom + 6, 1);
 
     this.prompt = this.add.text(width / 2, 380, '', { ...TEXT.h2, fontSize: textPx(14) }).setOrigin(0.5);
     this.banner = this.add.text(width / 2, 48, '', { ...TEXT.h2, fontSize: textPx(16), color: '#f2b134' }).setOrigin(0.5).setVisible(false);
@@ -100,6 +103,7 @@ export class UIScene extends Phaser.Scene {
   /** Minimap window in design px; shows MM.w / CLOSEUP_PX chart px (≈10 km) around the boat. */
   private static readonly MM = { x: 790, y: 44, w: 160, h: 150 };
 
+  /** Draws the minimap and the Menu button under it; returns the button's bottom (design px). */
   private drawMinimap() {
     const { x, y, w, h } = UIScene.MM;
     // The label under the map is measured first so the frame fits it (it's bigger on phones).
@@ -116,6 +120,7 @@ export class UIScene extends Phaser.Scene {
     // Pause menu (also P / Esc): resume, how to play, quit.
     const menu = makeButton(this, x + w / 2, 0, hint('Menu [P]', 'MENU'), () => (this.scene.get(SCENES.Boat) as BoatScene).openMenu(), w + 20);
     menu.setY(y - 10 + ph + 8 + menu.height / 2).setName('menu-button');
+    return menu.y + menu.height / 2;
   }
 
   private updateMinimap() {
@@ -272,9 +277,10 @@ export class UIScene extends Phaser.Scene {
    * Show dialogue lines one at a time; if `choices` is given, the last line shows
    * a choice menu and the promise resolves with the chosen index (else -1).
    */
-  dialog(lines: DialogLine[], choices?: string[]): Promise<number> {
+  dialog(lines: DialogLine[], choices?: string[], opts: { silent?: boolean } = {}): Promise<number> {
     let tearDown = () => {};
     const seq = this.openModal(() => tearDown());
+    if (!opts.silent) sfx('blip');
     const width = GAME_WIDTH, height = GAME_HEIGHT;
     const boxY = height - 170;
     const objs: Phaser.GameObjects.GameObject[] = [panel(this, 20, boxY, width - 40, 160)];

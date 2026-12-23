@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { sfx } from '../audio/music';
 import { designZoom, fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import {
@@ -289,7 +290,7 @@ export class IdentifyScene extends Phaser.Scene {
     if (this.ecotypeCorrect) {
       GameState.score += ECOTYPE_POINTS;
       GameState.log.push(`Called the ecotype: ${SPECIES_LABEL[this.whale.species]}`);
-    }
+    } else sfx('wrong');
     this.ecotypeAnswered();
   }
 
@@ -457,6 +458,7 @@ export class IdentifyScene extends Phaser.Scene {
       this.feedback(`YES! It's the ${actual} (${familySubtitle(actual)}). +${pts}\n\nNow, which one of them?`, 0x7fd18b);
     } else {
       this.wrongFamilies.add(key);
+      sfx('wrong');
       if (this.familyTries < FAMILY_GUESSES) {
         this.feedback(`Not the ${key}. Compare again: one more guess!`, 0xf2b134);
         this.s(makeButton(this, GAME_WIDTH - 150, 505, '◀ Back to the list', () => this.familyStep(), 260));

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { menuMusic } from '../audio/music';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, SCENES, TEXT, textPx } from '../config';
 import { hint } from '../ui/touch';
@@ -17,6 +18,7 @@ export class MenuScene extends Phaser.Scene {
 
   create() {
     fitToDesign(this);
+    menuMusic(this);
     this.closing = false;
     const cx = GAME_WIDTH / 2;
     this.add.rectangle(-GAME_WIDTH, -GAME_HEIGHT, GAME_WIDTH * 3, GAME_HEIGHT * 3, 0x000000, 0.55).setOrigin(0).setInteractive();

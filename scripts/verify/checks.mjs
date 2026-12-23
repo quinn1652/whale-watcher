@@ -1293,7 +1293,7 @@ export async function touch(browser, base) {
   await boat(`b.randomEvent = () => {}; b.maybeStroll = () => {}; b.scheduleRandomEvent = () => {};`);
   const choicesAt = () => page.evaluate(`(() => {
     const ui = window.__game.scene.getScene('UI'), c = ui.cameras.main, z = c.zoom * window.__game.scale.zoom;
-    const texts = ui.children.list.filter((o) => o.type === 'Text' && o.input && o.input.enabled && o.visible);
+    const texts = ui.children.list.filter((o) => o.type === 'Text' && o.input && o.input.enabled && o.visible && o.name !== 'music-toggle');
     const hint = ui.children.list.find((o) => o.type === 'Text' && o.text === 'Tap again to choose');
     return { pts: texts.map((t) => { const b = t.getBounds(); return { x: (b.centerX - c.worldView.x) * z, y: (b.centerY - c.worldView.y) * z, color: t.style.color }; }), hint: !!hint?.visible };
   })()`);
@@ -2136,4 +2136,153 @@ export async function help(browser, base) {
   await tap(await where('Menu', button('Quit to title')));
   check((await texts('Menu')).includes('Tap again to quit'), 'phone: Quit asks "Tap again to quit"');
   await page.close();
+}
+
+/**
+ * Music: the soundtrack starts on the first key or tap (not before), keeps scheduling notes,
+ * and [N] or the MUSIC toggle (title screen and HUD) turns it off and on without starting the
+ * trip. Can't listen in a headless browser; this checks the scheduler and the toggles.
+ */
+export async function music(browser, base) {
+  const page = await openPage(browser, base, '');
+  await sleep(1500);
+  const dbg = () => page.evaluate(`window.__music.debug()`);
+  const toggleText = (scene) => page.evaluate(`window.__game.scene.getScene('${scene}').children.getByName('music-toggle')?.text`);
+  let d = await dbg();
+  check(!d.started, `no music before the player presses anything (${JSON.stringify(d)})`);
+  if (!d.enabled) await page.evaluate(`window.__music.toggle()`); // a previous run left it off
+
+  await page.keyboard.press('Shift');
+  await sleep(600);
+  d = await dbg();
+  check(d.started && d.state === 'running' && d.notesScheduled > 0, `the first key press starts the music (${JSON.stringify(d)})`);
+  check(d.song === 'chill', `the title screen plays the chill song (${d.song})`);
+  const n0 = d.notesScheduled;
+  await sleep(1500);
+  d = await dbg();
+  check(d.notesScheduled >= n0 + 3, `the (slow) title song keeps playing (${n0} → ${d.notesScheduled} notes)`);
+
+  await page.keyboard.press('n');
+  await sleep(200);
+  check(!(await dbg()).enabled && /OFF/.test(await toggleText('Title')), '[N] turns the music off (and the toggle says OFF)');
+  await page.keyboard.press('n');
+  await sleep(200);
+  check((await dbg()).enabled && /ON/.test(await toggleText('Title')), '[N] turns it back on');
+
+  const b = await page.evaluate(`(() => { const r = window.__game.scene.getScene('Title').children.getByName('music-toggle').getBounds(); return { x: r.centerX, y: r.centerY }; })()`);
+  await page.mouse.click(b.x, b.y);
+  await sleep(400);
+  check(!(await dbg()).enabled, 'clicking the title-screen toggle turns the music off');
+  check(await page.evaluate(`window.__game.scene.isActive('Title')`), '...without starting the trip');
+  await shot(page, 'music-title-off');
+  await page.mouse.click(b.x, b.y);
+  await sleep(400);
+  check((await dbg()).enabled, 'clicking it again turns the music on');
+
+  await page.mouse.click(480, 300);
+  await sleep(1500);
+  check(await page.evaluate(`window.__game.scene.isActive('Boat')`), 'a click elsewhere still boards the boat');
+  check((await dbg()).song === 'trip', 'the trip plays the trip song');
+  await page.keyboard.press('m');
+  await sleep(500);
+  const chartDbg = await dbg();
+  const onChart = chartDbg.song;
+  check(chartDbg.paused, 'changing songs fades out and leaves a short quiet gap first');
+  await sleep(1000);
+  check(!(await dbg()).paused, '...then the new song comes in');
+  await page.keyboard.press('Escape');
+  await sleep(500);
+  check(onChart === 'chill' && (await dbg()).song === 'trip', `the chart plays the chill song, and closing it brings the trip song back (${onChart})`);
+  check(/SOUND ON/.test((await toggleText('UI')) ?? ''), 'the HUD has a SOUND toggle');
+  await shot(page, 'music-hud');
+
+  // Sound effects: points, sass stars and the camera shutter each make a sound.
+  const fx = async (js) => {
+    const before = (await dbg()).sfxPlayed;
+    await page.evaluate(js);
+    await sleep(300);
+    return (await dbg()).sfxPlayed - before;
+  };
+  check((await fx(`window.__state.score += 1`)) === 1, 'points going up play a coin blip');
+  check((await fx(`window.__state.score += 300`)) === 1, 'a big score plays the power-up');
+  check((await fx(`window.__state.score += 1; window.__state.stars += 1`)) === 1, 'a sass star plays one sparkle (not a coin too)');
+  check((await fx(`window.__game.scene.getScene('Boat').spawnPuke()`)) === 0, 'guests make no sounds: puking is silent');
+  check((await fx(`(() => { const b = window.__game.scene.getScene('Boat'); b.guestAsks(); const g = b.guests.find((o) => o.question); if (g) b.answerGuest(g); })()`)) === 0, '...and so is a guest asking a question');
+  for (let i = 0; i < 4 && (await page.evaluate(`window.__game.scene.getScene('UI').busy`)); i++) { await page.keyboard.press('e'); await sleep(600); } // answer it
+  // Mopping: a mess right under Sam, hold E.
+  await page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); b.messes.forEach((m) => b.cleanMess(m)); b.spawnPuke(b.sam.x, b.sam.y); })()`);
+  await sleep(200);
+  const mopBefore = (await dbg()).sfxPlayed;
+  await page.keyboard.down('e'); await sleep(700); await page.keyboard.up('e');
+  const mop = await dbg();
+  check(mop.sfxLog.includes('mop') && mop.sfxPlayed - mopBefore >= 3, `holding E to mop makes swishing sounds (${mop.sfxPlayed - mopBefore}: ${mop.sfxLog.slice(-4).join(', ')})`);
+  check((await fx(`window.__game.scene.getScene('Boat').splashAt(100, 100)`)) === 0, 'whale splashes on the boat map are silent (only photo mode splashes)');
+
+  // The mini-games get their own song, and handing an item over has its own sound (no coin on top).
+  const boat = (js) => page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); ${js} })()`);
+  await boat(`b.startMiniGame('blankets');`);
+  await sleep(300);
+  check((await dbg()).song === 'minigame', 'a mini-game switches to the mini-game song');
+  await page.evaluate(`(() => { const b = window.__game.scene.getScene('Boat'); const g = b.guests.find((o) => o.wants); b.miniGame.carrying = 1; b.miniGame.carried.push(b.add.image(0, 0, 'puke')); b.giveItem(g); })()`);
+  await sleep(300);
+  const last = (await dbg()).sfxLog.slice(-2);
+  check(last.at(-1) === 'give' || (last.includes('give') && !last.includes('coin')), `handing a blanket over plays its own sound, not a coin too (${last.join(', ')})`);
+  await boat(`b.endMiniGame();`);
+  await sleep(300);
+  const ended = await dbg();
+  check(ended.paused && ended.sfxLog.at(-1) === 'uhoh', `a poor mini-game ends with the music paused and an "uh-oh" (${ended.paused}, ${ended.sfxLog.slice(-2).join(', ')})`);
+  await sleep(2200);
+  check((await dbg()).song === 'trip' && !(await dbg()).paused, 'then the trip song comes back');
+
+  // Sugar rush: a zip when it starts, quick footsteps while Sam runs.
+  for (let i = 0; i < 4 && (await page.evaluate(`window.__game.scene.getScene('UI').busy`)); i++) { await page.keyboard.press('e'); await sleep(600); } // close the mini-game's report
+  await boat(`b.sugarUntil = b.time.now + 3000;`);
+  const patBefore = (await dbg()).sfxPlayed;
+  await page.keyboard.down('ArrowLeft'); await sleep(600); await page.keyboard.up('ArrowLeft');
+  const pat = await dbg();
+  check(pat.sfxLog.filter((n) => n === 'patter').length >= 4, `on a sugar rush, Sam's running makes quick footsteps (${pat.sfxPlayed - patBefore}: ${pat.sfxLog.slice(-5).join(', ')})`);
+  await sleep(2700);
+  check((await dbg()).sfxLog.includes('rushEnd'), 'a slide-down sound when the sugar rush wears off');
+
+  // Spotting whales through the binoculars: only the crowd's "yaaay" (no power-up for the +50, no dialog blip).
+  const spotBefore = (await dbg()).sfxPlayed;
+  await boat(`b.whalesOut = { species: 'srkw', expiresAt: window.__state.minutes + 5 }; b.spotted(100, 10);`);
+  await sleep(500);
+  const spotDbg = await dbg();
+  const spot = spotDbg.sfxLog.slice(-(spotDbg.sfxPlayed - spotBefore) || 10);
+  check(spot.at(-1) === 'yay' && !spot.includes('powerup') && !spot.includes('blip'), `spotting whales plays just the "yaaay" (${spot.join(', ')})`);
+  await page.close();
+
+  // In photo mode, a breaching whale makes a water splash when it crashes back in.
+  const photo = await openPage(browser, base, '?scene=Photo&whaleId=T137A');
+  await photo.bringToFront(); // sound pauses in background tabs
+  await sleep(800);
+  await photo.keyboard.press('x'); // (a modifier key alone doesn't count as a user gesture)
+  await sleep(300);
+  await photo.evaluate(`(() => { const s = window.__game.scene.getScene('Photo'); s.whales.forEach((w) => { w.mode = 'under'; }); s.surface(s.whales[0], 'breach'); })()`);
+  await sleep(4000);
+  const pl = await photo.evaluate(`window.__music.debug()`);
+  check(pl.sfxLog.includes("splash"), `a breach in photo mode splashes (${JSON.stringify(pl)})`);
+  await photo.close();
+
+  // The trip report: a beat of quiet and a verdict, then the chill song.
+  for (const good of [true, false]) {
+    const rep = await openPage(browser, base, '?scene=Boat');
+    await rep.bringToFront();
+    await sleep(1000);
+    await rep.keyboard.press('x');
+    await sleep(300);
+    await rep.evaluate(`(() => {
+      const st = window.__state;
+      st.passengerHappiness = ${good ? 80 : 30};
+      st.photos = ${good} ? [{ whale: { id: 'J27' }, quality: 0.8, identifiedAs: 'J27', correct: true }] : [];
+      const g = window.__game;
+      g.scene.stop('UI'); g.scene.getScene('Boat').scene.start('Summary');
+    })()`);
+    await sleep(500);
+    const r = await rep.evaluate(`window.__music.debug()`);
+    check(r.paused && r.sfxLog.at(-1) === (good ? 'yay' : 'uhoh') && r.song === 'chill',
+      `trip report, ${good ? 'a good trip' : 'a poor trip'}: music pauses for a "${good ? 'yaaay' : 'uh-oh'}", then the chill song (${JSON.stringify({ paused: r.paused, last: r.sfxLog.at(-1), song: r.song })})`);
+    await rep.close();
+  }
 }

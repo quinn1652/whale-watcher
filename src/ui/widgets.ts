@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH, PALETTE, TEXT, textPx } from '../config';
-import { touch } from './touch';
+import { touch, hint } from './touch';
+import { musicOn, onMusicToggle, toggleMusic } from '../audio/music';
 
 /** A chunky SNES-style menu button (used on full-screen menus/overlays). */
 export function makeButton(
@@ -76,4 +77,24 @@ export function panel(scene: Phaser.Scene, x: number, y: number, w: number, h: n
   g.lineStyle(4, 0xffffff, 1).strokeRect(x + 4, y + 4, w - 8, h - 8);
   g.lineStyle(2, 0x6f8fa3, 1).strokeRect(x + 9, y + 9, w - 18, h - 18);
   return g;
+}
+
+/**
+ * A small "SOUND ON/OFF" toggle (text on a dark chip). Clicking or tapping it, or [N] anywhere,
+ * turns music and sound effects on or off. `originX` 0 = left edge at x, 1 = right edge at x.
+ */
+export function musicToggle(scene: Phaser.Scene, x: number, y: number, originX = 0.5) {
+  const label = (on: boolean) => hint(`SOUND ${on ? 'ON ' : 'OFF'} [N]`, `SOUND ${on ? 'ON' : 'OFF'}`);
+  const txt = scene.add
+    .text(x, y, label(musicOn()), { ...TEXT.small, fontSize: textPx(8), color: '#f2b134', backgroundColor: '#0a1a26', padding: { x: 6, y: 5 } })
+    .setOrigin(originX, 0)
+    .setName('music-toggle')
+    .setInteractive({ useHandCursor: true });
+  txt.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
+    e.stopPropagation();
+    toggleMusic();
+  });
+  const off = onMusicToggle((on) => txt.active && txt.setText(label(on)));
+  txt.once(Phaser.GameObjects.Events.DESTROY, off);
+  return txt;
 }

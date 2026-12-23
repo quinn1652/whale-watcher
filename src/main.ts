@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+
 import '@fontsource/press-start-2p';
 import { FONT, PALETTE } from './config';
 import { BootScene } from './scenes/BootScene';
@@ -14,6 +15,8 @@ import { TouchScene } from './scenes/TouchScene';
 import { MenuScene } from './scenes/MenuScene';
 import { HelpScene } from './scenes/HelpScene';
 import { touch } from './ui/touch';
+import { initMusic, musicDebug, toggleMusic, watchScore } from './audio/music';
+import { GameState } from './state/GameState';
 
 // Wait for the pixel font so Phaser text doesn't render in a fallback font.
 await document.fonts.load(`16px ${FONT.pixel}`);
@@ -54,6 +57,10 @@ const game = new Phaser.Game({
   scene: [BootScene, TitleScene, BoatScene, UIScene, ChartScene, PhotoScene, IdentifyScene, SummaryScene, GiftScene, MenuScene, HelpScene, TouchScene],
 });
 
+initMusic();
+// Coin blips and sparkles: listen for points and sass stars going up, wherever they come from.
+game.events.on(Phaser.Core.Events.POST_STEP, () => watchScore(GameState.score, GameState.stars));
+
 // Phaser checks the page size every half second; on phones, re-measure right away when the
 // browser's toolbars slide away, the page goes fullscreen, or the phone turns.
 // (On phones the canvas size is ours to manage: NONE mode never resizes by itself.)
@@ -78,10 +85,11 @@ document.addEventListener('fullscreenchange', remeasure);
 if (import.meta.env.DEV) {
   const w = window as unknown as Record<string, unknown>;
   w.__game = game;
+  w.__music = { debug: musicDebug, toggle: toggleMusic };
   // map helpers for scripts/verify (route-in-water checks)
   void Promise.all([import('./data/geo'), import('./map/chart')]).then(([geo, chart]) => (w.__map = { ...geo, ...chart }));
   void Promise.all([import('./data/catalog'), import('./data/whales')]).then(([catalog, whales]) => (w.__catalog = { ...catalog, ...whales }));
-  void import('./state/GameState').then((m) => (w.__state = m.GameState));
+  w.__state = GameState;
   void import('./ui/touch').then((m) => (w.__touch = m.touch));
   void import('./data/questions').then((m) => (w.__questions = m.QUESTIONS));
 }

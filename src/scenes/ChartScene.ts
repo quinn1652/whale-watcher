@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { menuMusic } from '../audio/music';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { fitToDesign } from '../ui/fit';
 import { hint, touch } from '../ui/touch';
@@ -32,6 +33,7 @@ export class ChartScene extends Phaser.Scene {
 
   create() {
     fitToDesign(this, { backdrop: PALETTE.uiPanel });
+    menuMusic(this);
     const cx = GAME_WIDTH - CHART_W - 14, cy = Math.round((GAME_HEIGHT - CHART_H) / 2);
     const at = (lat: number, lon: number) => { const p = toChart(lat, lon); return { x: cx + p.x, y: cy + p.y }; };
 

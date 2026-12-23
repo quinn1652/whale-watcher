@@ -46,6 +46,7 @@ Source: GitHub Actions**.
 | Dialogue choices | ↑/↓ then E (or click) | Tap a choice to highlight it, tap it again to choose |
 | Full chart | **M** (or click the minimap) | Tap the minimap |
 | Pause menu (resume, how to play, quit) | **P** or **Esc** (or the Menu button under the minimap) | The MENU button |
+| Sound on/off (music + effects) | **N** (or click SOUND under the Menu button / on the title) | Tap SOUND |
 | Lower binoculars | E or Esc | The button |
 | Spot a blow | Click it | Tap it |
 | Aim & shoot the camera | Mouse, click | Drag anywhere to aim, 📷 button to shoot |

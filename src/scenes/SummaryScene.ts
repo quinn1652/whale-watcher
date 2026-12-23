@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { menuMusic, pauseMusic, sfx } from '../audio/music';
 import { fitToDesign } from '../ui/fit';
 import { GAME_HEIGHT, GAME_WIDTH, PALETTE, SCENES, TEXT, textPx } from '../config';
 import { GameState, type Highlight } from '../state/GameState';
@@ -29,6 +30,11 @@ export class SummaryScene extends Phaser.Scene {
 
   create() {
     fitToDesign(this, { backdrop: PALETTE.seaDark });
+    // The verdict, like the mini-games: the music stops for a cheer or an "uh-oh", then the
+    // chill menu song. A good trip: at least one whale ID'd and the guests still happy.
+    menuMusic(this);
+    pauseMusic(2500);
+    sfx(SummaryScene.goodTrip() ? 'yay' : 'uhoh');
     const width = GAME_WIDTH, height = GAME_HEIGHT;
     this.enlarged = [];
     this.printObjs = [];
@@ -43,6 +49,10 @@ export class SummaryScene extends Phaser.Scene {
     else this.add.sprite(130, 200, 'sam', 'down0').setScale(3);
 
     makeButton(this, width / 2, height - 40, 'Another trip!', () => this.scene.start(SCENES.Title));
+  }
+
+  static goodTrip() {
+    return GameState.photos.some((p) => p.correct) && GameState.passengerHappiness >= 60;
   }
 
   /** Score, stars and the trip log, trimmed to fit the panel. */
