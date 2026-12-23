@@ -1618,7 +1618,6 @@ export class BoatScene extends Phaser.Scene {
       run.splashAt = this.time.now - startedAt;
       this.ui.toast('A guest: "WHOA, what was THAT?!"', true);
     });
-    GameState.log.push(`Started a mini-game: ${def.name.toLowerCase()}`);
   }
 
   /** Teleport Sam to a tile (standing on it), facing a way. */
