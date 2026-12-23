@@ -89,6 +89,10 @@ export const GAG = {
   },
 } as const;
 export const GAG_POINTS = 120;
+/** Colin's messages stay up longer than the usual 1.6 s before fading, so nobody misses his antics (ms). */
+export const COLIN_HOLD = 3000;
+/** ...and his floating "BANG!"-style words linger too (ms before they drift off; the usual is 400). */
+export const COLIN_FLOAT_HOLD = 1300;
 export const SWIM_PHOTO = { label: 'Colin, waving from the water. 📸', points: 20 };
 
 /** Dev / verify: `window.__colin = 'off'` keeps Colin away (verify sets it, so checks stay predictable). */

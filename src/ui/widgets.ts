@@ -37,7 +37,7 @@ const MAX_TOASTS = { desktop: 3, touch: 2 };
  * nothing to act on) is skipped while anything else is showing, and only a few fit at a time.
  * Returns null when skipped.
  */
-export function toast(scene: Phaser.Scene, message: string, y = 90, opts: { minor?: boolean } = {}) {
+export function toast(scene: Phaser.Scene, message: string, y = 90, opts: { minor?: boolean; hold?: number } = {}) {
   let live = (liveToasts.get(scene) ?? []).filter((t) => t.active);
   if (live.some((t) => t.text === message) || (opts.minor && live.length > 0)) return null;
   // Full: the oldest goes now, and the rest move up into its place.
@@ -61,7 +61,7 @@ export function toast(scene: Phaser.Scene, message: string, y = 90, opts: { mino
   liveToasts.set(scene, live);
   // Fade in place (no drifting up into the toast above).
   scene.tweens.add({
-    targets: t, alpha: 0, delay: 1600, duration: 600,
+    targets: t, alpha: 0, delay: opts.hold ?? 1600, duration: 600,
     onComplete: () => {
       liveToasts.set(scene, (liveToasts.get(scene) ?? []).filter((o) => o !== t && o.active));
       t.destroy();

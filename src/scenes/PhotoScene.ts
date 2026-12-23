@@ -13,7 +13,7 @@ import { canvasTexture } from '../art/pixelKit';
 import { GameState } from '../state/GameState';
 import { toast } from '../ui/widgets';
 import type { ScriptedMove } from '../data/specialTrips';
-import { GAG, GAG_POINTS, SWIM_PHOTO, type ColinGag } from '../data/colin';
+import { COLIN_HOLD, GAG, GAG_POINTS, SWIM_PHOTO, type ColinGag } from '../data/colin';
 import { RIDE_SEAT, colinTexture } from '../art/colinArt';
 
 /**
@@ -554,7 +554,7 @@ export class PhotoScene extends Phaser.Scene {
     c.state = 'wait';
     w.x = c.x;
     this.surface(w, c.gag === 'ride' ? 'breach' : 'spyhop', true);
-    toast(this, GAG[c.gag].spot, 120);
+    toast(this, GAG[c.gag].spot, 120, { hold: COLIN_HOLD });
   }
 
   private updateColin(dt: number) {
@@ -591,7 +591,7 @@ export class PhotoScene extends Phaser.Scene {
       c.img.setPosition(snap(x), snap(y)).setAngle(w.img.angle).setFlipX(w.img.flipX);
       if (!c.peaked && t >= 0.4) {
         c.peaked = true;
-        toast(this, GAG.ride.peak, 120, { minor: true });
+        toast(this, GAG.ride.peak, 120, { hold: COLIN_HOLD });
       }
       if (t >= 0.8) this.colinOff(w);
     } else {
@@ -601,7 +601,7 @@ export class PhotoScene extends Phaser.Scene {
       c.img.setPosition(snap(w.img.x + nx), snap(w.img.y + nose.row * this.px)).setAngle(0).setFlipX(false);
       if (!c.peaked && t >= 0.32) {
         c.peaked = true;
-        toast(this, GAG.trainer.peak, 120, { minor: true });
+        toast(this, GAG.trainer.peak, 120, { hold: COLIN_HOLD });
       }
       if (t >= 0.78) this.colinOff(w);
     }
@@ -636,7 +636,7 @@ export class PhotoScene extends Phaser.Scene {
     const x0 = c.img.x, y0 = c.img.y, a0 = c.img.angle;
     const dx = w.dir * (ride ? 110 : 40), up = ride ? 110 : 40;
     const arc = { t: 0 };
-    toast(this, GAG[c.gag].off, 120, { minor: true });
+    toast(this, GAG[c.gag].off, 120, { hold: COLIN_HOLD });
     this.tweens.add({
       targets: arc, t: 1, duration: ride ? 1300 : 700,
       onUpdate: () => {
@@ -1210,7 +1210,8 @@ export class PhotoScene extends Phaser.Scene {
       GameState.log.push('Earned a shot back');
     }
     this.updateShots();
-    toast(this, refund ? `${msg} +1 📸` : msg, 90);
+    const colinShot = [GAG.ride.photo, GAG.trainer.photo, SWIM_PHOTO.label, COLIN_AGAIN].includes(msg);
+    toast(this, refund ? `${msg} +1 📸` : msg, 90, colinShot ? { hold: COLIN_HOLD } : {});
     // A good whale shot with an eagle in it too: still say so.
     if (eagle && (behavior || bestQ > 0.05)) toast(this, `BALD EAGLE! 🦅 +${EAGLE_POINTS}`, 90);
     if (this.shotsLeft <= 0) this.time.delayedCall(800, () => this.finish());

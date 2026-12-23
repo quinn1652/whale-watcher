@@ -9,7 +9,7 @@ import { routePosition } from '../data/geo';
 import { QUESTIONS, type AnswerKind, type PassengerQuestion } from '../data/questions';
 import { CAPTAIN_REPLIES, PUN_CHUCKLES, PUN_GROANS, PUNS, SAM_COMEBACKS } from '../data/puns';
 import { deck } from '../data/deck';
-import { BACK_ABOARD, COLIN_HATCH, DIVE_TOASTS, FIXES, FIX_HEAD_DIRTY, SNACKS, SNACK_EAT, SNACK_SHARE, WORK_NOISES, colinOff, type ColinFix, type ColinGag } from '../data/colin';
+import { BACK_ABOARD, COLIN_FLOAT_HOLD, COLIN_HATCH, COLIN_HOLD, DIVE_TOASTS, FIXES, FIX_HEAD_DIRTY, SNACKS, SNACK_EAT, SNACK_SHARE, WORK_NOISES, colinOff, type ColinFix, type ColinGag } from '../data/colin';
 import { colinTexture } from '../art/colinArt';
 import { GIFT_TRIP, SPECIAL_TRIPS, type SpecialTrip } from '../data/specialTrips';
 import { finishTrip, tripsDone } from '../state/save';
@@ -1369,7 +1369,7 @@ export class BoatScene extends Phaser.Scene {
     // Sam is in the middle of something: he hovers, then gives up and leaves it on the naturalist station.
     if (this.ui.busy || this.binoculars || this.miniGame || this.cameraOpen || this.ending || this.encounter) {
       if (waited > 12_000) {
-        this.ui.toast('Colin left a snack for you on the naturalist station. A guest ate it.');
+        this.ui.toast('Colin left a snack for you on the naturalist station. A guest ate it.', false, COLIN_HOLD);
         return this.colinGoHome();
       }
       this.time.delayedCall(500, () => this.colinHandOver(job, snack, waited + 500));
@@ -1391,11 +1391,11 @@ export class BoatScene extends Phaser.Scene {
       this.sugarUntil = this.time.now + SUGAR_MS;
       sfx('rush');
       GameState.score += 10;
-      this.floatText(this.sam.x, this.sam.y - CHAR_H - 4 * K, `${snack.emoji} SUGAR RUSH!`, '#f2b134');
+      this.floatText(this.sam.x, this.sam.y - CHAR_H - 4 * K, `${snack.emoji} SUGAR RUSH!`, '#f2b134', COLIN_FLOAT_HOLD);
     } else if (pick === 1) {
       GameState.score += 10;
       GameState.addHappiness(8);
-      this.ui.toast('The guests are charmed. One asks if Colin does birthdays.');
+      this.ui.toast('The guests are charmed. One asks if Colin does birthdays.', false, COLIN_HOLD);
     }
     GameState.log.push('Colin brought a snack 🥐');
     if (job === this.colinJob) this.colinGoHome();
@@ -1431,7 +1431,7 @@ export class BoatScene extends Phaser.Scene {
     const ty = c.y + { left: -12, right: -12, up: -20, down: 2 }[fix.face] * K;
     const noises = this.time.addEvent({
       delay: 700, repeat: 4, callback: () => {
-        this.floatText(x0 + Phaser.Math.Between(-6, 6) * K, c.y - CHAR_H - 2 * K, Phaser.Utils.Array.GetRandom(WORK_NOISES), '#f2b134');
+        this.floatText(x0 + Phaser.Math.Between(-6, 6) * K, c.y - CHAR_H - 2 * K, Phaser.Utils.Array.GetRandom(WORK_NOISES), '#f2b134', COLIN_FLOAT_HOLD);
         for (let i = 0; i < 4; i++) {
           const s = this.add.rectangle(tx, ty, K, K, 0xffe27a).setDepth(9998);
           this.tweens.add({ targets: s, x: tx + Phaser.Math.Between(-8, 8) * K, y: ty - Phaser.Math.Between(2, 9) * K, alpha: 0, duration: 350, onComplete: () => s.destroy() });
@@ -1447,8 +1447,8 @@ export class BoatScene extends Phaser.Scene {
         this.headDirty = false;
         this.headGrime.forEach((g) => g.destroy());
         this.headGrime = [];
-        this.ui.toast(FIX_HEAD_DIRTY);
-      } else this.ui.toast(fix.done);
+        this.ui.toast(FIX_HEAD_DIRTY, false, COLIN_HOLD);
+      } else this.ui.toast(fix.done, false, COLIN_HOLD);
       if (fix.effect === 'captain') GameState.addMorale(-3);
       if (fix.effect === 'guests') GameState.addHappiness(4);
       GameState.log.push('Colin fixed something 🔧');
@@ -1501,7 +1501,7 @@ export class BoatScene extends Phaser.Scene {
     c.setFrame(port ? 'up0' : 'down0').setDepth(9000);
     const x0 = c.x, y0 = c.y;
     const y1 = port ? -14 * K : this.boatH + 30 * K;
-    this.floatText(x0, y0 - CHAR_H - 4 * K, 'CANNONBALL!', '#ffffff');
+    this.floatText(x0, y0 - CHAR_H - 4 * K, 'CANNONBALL!', '#ffffff', COLIN_FLOAT_HOLD);
     const arc = { t: 0 };
     this.tweens.add({
       targets: arc, t: 1, duration: 700, delay: 150,
@@ -1530,7 +1530,8 @@ export class BoatScene extends Phaser.Scene {
     let f = 0;
     const wave = this.time.addEvent({ delay: 350, loop: true, callback: () => (swimmer.active ? swimmer.setTexture(frames[++f % 2]) : wave.remove()) });
     this.tweens.add({ targets: swimmer, y: y - K, yoyo: true, repeat: -1, duration: 600 });
-    DIVE_TOASTS.forEach((t, i) => this.time.delayedCall(i * 1200, () => this.ui.toast(t, i > 0)));
+    // Both lines stack (Sam's reply isn't 'minor', or it would be skipped under the first).
+    DIVE_TOASTS.forEach((t, i) => this.time.delayedCall(i * 1200, () => this.ui.toast(t, false, COLIN_HOLD)));
     this.guests.filter((g) => g.mode === 'home' || g.mode === 'lingering').forEach((g) => this.tweens.add({ targets: g.sprite, y: g.sprite.y - 3 * K, yoyo: true, duration: 120, repeat: 2 }));
     GameState.addHappiness(5);
     GameState.log.push('Colin went swimming with the whales 🏊');
@@ -1551,7 +1552,7 @@ export class BoatScene extends Phaser.Scene {
       // He hauls himself back over the rail where you can see him, then squelches off below.
       const rail = { x: this.visibleRailX(Math.round(this.sam.x / TILE)), y: this.colinSide === 'port' ? 1 : BOAT_LAYOUT.length - 2 };
       const job = this.colinAppear(true, rail);
-      this.ui.toast(Phaser.Utils.Array.GetRandom(BACK_ABOARD));
+      this.ui.toast(Phaser.Utils.Array.GetRandom(BACK_ABOARD), false, COLIN_HOLD);
       for (let i = 0; i < 6; i++) {
         this.time.delayedCall(300 + i * 250, () => {
           const d = this.add.rectangle(this.colin.x + Phaser.Math.Between(-6, 6) * K, this.colin.y - Phaser.Math.Between(4, 30) * K, K, 2 * K, 0x9fd3f0).setDepth(9998);
@@ -2033,10 +2034,11 @@ export class BoatScene extends Phaser.Scene {
     if (n >= 10) GameState.addMorale(5);
   }
 
-  private floatText(x: number, y: number, text: string, color: string) {
+  /** Words that float up and fade; `hold` is how long they stay before drifting off (ms). */
+  private floatText(x: number, y: number, text: string, color: string, hold = 400) {
     const t = this.add.text(x, y, text, { fontFamily: FONT.pixel, fontSize: `${5 * K}px`, color, stroke: '#0b2233', strokeThickness: 2 * K })
       .setOrigin(0.5, 1).setDepth(9999).setScale(this.wideView() ? 2 : 1); // readable on the zoomed-out boat
-    this.tweens.add({ targets: t, y: y - 10 * K, alpha: 0, delay: 400, duration: 700, onComplete: () => t.destroy() });
+    this.tweens.add({ targets: t, y: y - 10 * K, alpha: 0, delay: hold, duration: 700, onComplete: () => t.destroy() });
   }
 
   /** Full-screen chart ([M]). Not while a dialog, the binoculars or the trip end is on screen. */
