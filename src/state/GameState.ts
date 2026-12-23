@@ -16,6 +16,20 @@ export interface Photo {
   familyTries?: number;
 }
 
+/** A photo kept for the trip report (its texture `key` survives the next encounter). */
+export interface Highlight {
+  key: string;
+  caption: string;
+  score: number;
+  /** When it was taken (for showing them in order). */
+  order: number;
+}
+
+/** How many photos the trip report shows. */
+export const MAX_HIGHLIGHTS = 6;
+
+let highlightOrder = 0;
+
 class GameStateImpl {
   locationKey = 'anacortes';
   route = [...DEFAULT_ROUTE];
@@ -33,6 +47,17 @@ class GameStateImpl {
   /** Trip minute of the last pun-back star (punning back only earns one every so often). */
   punStarAt = -Infinity;
   log: string[] = [];
+  /** The trip's best photos, best first. */
+  highlights: Highlight[] = [];
+
+  /** Keep a photo for the trip report (replacing an earlier entry for the same photo); the best few stay. */
+  keepHighlight(h: Omit<Highlight, 'order'>) {
+    const old = this.highlights.find((x) => x.key === h.key);
+    this.highlights = this.highlights.filter((x) => x.key !== h.key);
+    this.highlights.push({ ...h, order: old?.order ?? highlightOrder++ });
+    this.highlights.sort((a, b) => b.score - a.score);
+    this.highlights.length = Math.min(this.highlights.length, MAX_HIGHLIGHTS);
+  }
 
   reset() {
     this.locationKey = 'anacortes';
@@ -45,6 +70,7 @@ class GameStateImpl {
     this.stars = 0;
     this.punStarAt = -Infinity;
     this.log = [];
+    this.highlights = [];
   }
 
   addHappiness(n: number) {

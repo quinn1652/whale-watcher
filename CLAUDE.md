@@ -14,7 +14,7 @@ boat chores (puke, bathrooms, dumb questions, the captain's puns).
 npm run dev         # Vite dev server (port 8080, falls back if it's taken)
 npm run build       # type-check + production build (run before every commit)
 npm run verify      # headless-Chrome checks + screenshots in .shots/ (run it as its own command, see Workflow)
-npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idflow | idmarks | fincards | questions | minigames | sightings | newtrip | startup | touch | mobile
+npm run verify -- closeups   # one check: playthrough | closeups | collisions | stutter | viewfinder | map | dialog | catalog | photo | guests | identify | idflow | summary | idmarks | fincards | questions | minigames | sightings | newtrip | startup | touch | mobile
 PHONE=pixel-7 npm run verify -- mobile   # every screen on one emulated phone (default: all of them)
 npm run icon        # redraw the Home Screen / tab icon → public/*.png
 npm run map:data    # re-download OSM coastline → src/data/coastline.json (rarely needed)
@@ -117,6 +117,10 @@ per-pixel noise to new art. Use more ramp steps (`blendRamp`) when a big gradien
   members' pages (2 guesses) → a roulette lands on one of the 3 best shots of the family →
   which whale. Humpbacks skip to the roulette. Dev URLs without a roll get one painted photo
   (`PhotoShot` → `paintPhoto`). `npm run verify -- idflow` walks the whole flow.
+  Each photo also gets a keepsake score and caption (`TakenPhoto.highlight`); every encounter's
+  two best (and the photo a whale was ID'd from) go in `GameState.highlights` (max 6), shown as
+  prints in the trip report. Photo textures are `shot-<encounter>-<n>`, and PhotoScene's cleanup
+  spares the kept ones. `npm run verify -- summary` covers it.
 - Whales are drawn from each whale's `FinFeatures`. An ID shot shows one view (`side` fin +
   saddle, `eye` patch from a spy-hop, or a humpback `fluke`), and the ID cards show the same
   view (`paintIdView`; `finCloseupTexture` for the family pages). No splash overlays on photos:

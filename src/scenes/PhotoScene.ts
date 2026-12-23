@@ -133,6 +133,14 @@ interface Critter {
   img: Phaser.GameObjects.Image;
 }
 
+/** Encounters so far this session (keeps photo texture keys unique). */
+let rolls = 0;
+
+/** "J27 Blackberry" style, for captions. */
+function whaleName(w: WhaleProfile): string {
+  return w.nickname ? `${w.id} ${w.nickname}` : w.id;
+}
+
 export class PhotoScene extends Phaser.Scene {
   private whale!: WhaleProfile;
   private whales: PhotoWhale[] = [];
@@ -165,8 +173,10 @@ export class PhotoScene extends Phaser.Scene {
   /** Dev / verify: which animal a Bigg's hunt goes after. */
   private preyKind: PreyKind | null = null;
   /** A hunt moment worth a photo right now (a tail slap, a launch), and its bonus. */
-  private moment: { img: Phaser.GameObjects.Image; label: string; points: number; taken: boolean } | null = null;
+  private moment: { img: Phaser.GameObjects.Image; label: string; caption: string; points: number; taken: boolean } | null = null;
   private colin: ColinActor | null = null;
+  /** This encounter's number (photo textures are `shot-<roll>-<n>`, so keepers from earlier ones survive). */
+  private roll = 0;
 
   constructor() {
     super(SCENES.Photo);
@@ -175,8 +185,10 @@ export class PhotoScene extends Phaser.Scene {
   create(data: { whaleId: string; script?: { moves?: ScriptedMove[]; hunt?: boolean }; prey?: string; colin?: string }) {
     fitToDesign(this, { backdrop: PALETTE.seaDark });
     this.D = Math.min(2, Math.max(1, Math.ceil(designZoom(this) - 0.01)));
-    // Last encounter's photos are done with (the ID step has closed).
-    for (const k of this.textures.getTextureKeys()) if (k.startsWith('shot-')) this.textures.remove(k);
+    // Last encounter's photos are done with (the ID step has closed), except the trip report's keepers.
+    const kept = new Set(GameState.highlights.map((h) => h.key));
+    for (const k of this.textures.getTextureKeys()) if (k.startsWith('shot-') && !kept.has(k)) this.textures.remove(k);
+    this.roll = ++rolls;
     this.photos = [];
     this.huntClue = null;
     this.whale = getWhale(data.whaleId);
@@ -775,7 +787,7 @@ export class PhotoScene extends Phaser.Scene {
       this.cropTo(img, texH, y - tail.originY * texH * S, water);
     };
     place(0, 0);
-    this.moment = { img, label: 'TAIL SLAP SHOT! 📸', points: 60, taken: false };
+    this.moment = { img, label: 'TAIL SLAP SHOT! 📸', caption: 'A Bigg\'s tail slap, mid-hunt', points: 60, taken: false };
     const rise = { k: 0 };
     this.tweens.add({
       targets: rise, k: 1, duration: 380, ease: 'Quad.easeOut', onUpdate: () => place(rise.k, 0),
@@ -816,7 +828,7 @@ export class PhotoScene extends Phaser.Scene {
     const [key] = wildlifeTextures(this, `${kind}-air`);
     const body = this.add.image(snap(x), water, key).setScale(S).setDepth(4700).setFlipX(dir === 1);
     this.critters.push({ kind, name: kind === 'seal' ? 'harbor seal' : 'harbor porpoise', img: body });
-    this.moment = { img: body, label: kind === 'seal' ? 'SEAL LAUNCH! 📸 Nobody will believe this.' : 'PORPOISE LAUNCH! 📸 Unreal.', points: 100, taken: false };
+    this.moment = { img: body, label: kind === 'seal' ? 'SEAL LAUNCH! 📸 Nobody will believe this.' : 'PORPOISE LAUNCH! 📸 Unreal.', caption: kind === 'seal' ? 'A harbor seal, launched by orcas' : 'A harbor porpoise, airborne', points: 100, taken: false };
     toast(this, kind === 'seal' ? 'WHOA! They launched the seal!' : 'WHOA! The porpoise is airborne!', 150);
     const height = water - 45;
     const fly = { t: 0 };
@@ -1074,7 +1086,14 @@ export class PhotoScene extends Phaser.Scene {
 
     let bestQ = 0;
     let bestView: IdView = 'side';
+    let bestName = '';
+    /** The best-seen whale (as a keepsake, not for ID: a humpback's back counts). */
+    let look = 0, lookName = '';
     let behavior: string | null = null;
+    /** What would make this photo a keepsake, the best reason wins. */
+    const keep = (caption: string, score: number) => {
+      if (score > (photo.highlight?.score ?? 0)) photo.highlight = { caption, score };
+    };
     for (const w of this.whales) {
       if (w.mode === 'under') continue;
       const finH = w.side.finH * this.px;
@@ -1097,7 +1116,9 @@ export class PhotoScene extends Phaser.Scene {
       // What the photo will look like in the ID guide: the same timing, aim and distance.
       const shot: PhotoShot = { e: w.e, fx, fy, res: 0.4 + 0.6 * near, blur: w.mode === 'breach' };
       if (q > (this.best.get(id)?.q ?? 0)) this.best.set(id, { q, view: w.view, shot });
-      if (q > bestQ) [bestQ, bestView] = [q, w.view];
+      if (q > bestQ) [bestQ, bestView, bestName] = [q, w.view, whaleName(w.profile)];
+      const seen = Math.pow(w.e, 1.5) * centered * closeness;
+      if (seen > look) [look, lookName] = [seen, whaleName(w.profile)];
       // In the frame (and up out of the water): it's in this photo.
       const inX = (ax - (vx - PHOTO_W / 2)) / PHOTO_W, inY = (ay - (vy - PHOTO_H / 2)) / PHOTO_H;
       if (w.e > 0.05 && inX > -0.05 && inX < 1.05 && inY > -0.05 && inY < 1.05) {
@@ -1107,6 +1128,7 @@ export class PhotoScene extends Phaser.Scene {
         w.bonusTaken = true;
         const floyd = w.mode === 'breach' && !!w.breachTex;
         behavior = floyd ? Phaser.Utils.Array.GetRandom(FLOYD_LINES) : { breach: 'BREACH SHOT! 📸', spyhop: 'Spy-hop shot!', lunge: 'Lunge shot!' }[w.mode];
+        keep(floyd ? `${whaleName(w.profile)}'s very revealing breach` : `${whaleName(w.profile)} ${{ breach: 'breaching', spyhop: 'spy-hopping', lunge: 'lunge-feeding' }[w.mode]}`, 80 + centered * 10);
         GameState.score += floyd ? 90 : 60;
         GameState.addHappiness(3);
         GameState.log.push(floyd ? `Photographed ${w.profile.nickname ?? w.profile.id}'s very revealing breach` : `Photographed a ${w.mode} (${w.profile.id})`);
@@ -1120,6 +1142,7 @@ export class PhotoScene extends Phaser.Scene {
       if (Math.abs(b.centerX - vx) < 120 && Math.abs(b.centerY - vy) < 100) {
         m.taken = true;
         behavior = m.label;
+        keep(m.caption, 90);
         GameState.score += m.points;
         GameState.addHappiness(4);
         GameState.log.push(`Photographed a Bigg's hunt: ${m.label.split('!')[0].toLowerCase()}`);
@@ -1135,6 +1158,7 @@ export class PhotoScene extends Phaser.Scene {
           col.gagTaken = true;
           refund = true;
           behavior = GAG[col.gag].photo;
+          keep(GAG[col.gag].log.replace(/^Photographed /, ''), 100);
           GameState.score += GAG_POINTS;
           GameState.addHappiness(5);
           GameState.log.push(GAG[col.gag].log);
@@ -1142,6 +1166,7 @@ export class PhotoScene extends Phaser.Scene {
           col.swimTaken = true;
           refund = true;
           behavior = SWIM_PHOTO.label;
+          keep('Colin, waving from the water', 65);
           GameState.score += SWIM_PHOTO.points;
           GameState.log.push('Photographed Colin in the water');
         } else if (col.state === 'swim' && col.swimTaken && !behavior) {
@@ -1163,6 +1188,9 @@ export class PhotoScene extends Phaser.Scene {
       GameState.log.push(`Photographed a ${fresh.name}`);
     }
 
+    if (fresh) keep(eagle ? 'A bald eagle! 🦅' : `A ${fresh.name}`, eagle ? 60 : 35);
+    if (bestQ > 0.7) keep(`${bestName}: a textbook ID shot`, 45 + bestQ * 10);
+    else if (look > 0.3) keep(lookName, 15 + look * 25);
     const great = { side: 'Great ID shot!', eye: 'Great eye patch shot!', fluke: 'FLUKE SHOT! 📸 Perfect for ID.' }[bestView];
     const msg = (bestQ > 0.7 && bestView !== 'side' ? great : behavior)
       ?? (bestQ > 0.7 ? great : bestQ > 0.35 ? 'Okay shot…' : bestQ > 0.05 ? 'Too far, or mostly splash.'
@@ -1184,7 +1212,7 @@ export class PhotoScene extends Phaser.Scene {
    * as sharp as the Identify scene will show it (BIG_PHOTO_W wide, one texel per screen pixel).
    */
   private capture(vx: number, vy: number): string {
-    const key = `shot-${this.photos.length}`;
+    const key = `shot-${this.roll}-${this.photos.length}`;
     if (this.textures.exists(key)) this.textures.remove(key);
     const R = Math.min(4, designZoom(this) * (BIG_PHOTO_W / PHOTO_W));
     const dt = this.textures.addDynamicTexture(key, Math.round(PHOTO_W * R), Math.round(PHOTO_H * R))!;
@@ -1206,6 +1234,13 @@ export class PhotoScene extends Phaser.Scene {
     if (this.finished) return;
     this.finished = true;
     toast(this, 'Good Job! Now let\'s check the photos!', 200);
+    // The encounter's two best keepsakes go in the trip report (not two of the same thing).
+    const picked = new Set<string>();
+    for (const p of [...this.photos].sort((a, b) => (b.highlight?.score ?? 0) - (a.highlight?.score ?? 0))) {
+      if (!p.highlight || picked.has(p.highlight.caption) || picked.size >= 2) continue;
+      picked.add(p.highlight.caption);
+      GameState.keepHighlight({ key: p.key, ...p.highlight });
+    }
     // The whole roll goes to the ID guide, with the encounter's whale (its family is the answer).
     // If no photo shows a whale, the guide falls back to a far, half-sunk fin from the burst.
     const best = this.best.get(this.whale.id) ?? { q: 0.1, view: (this.whale.features.fluke ? 'fluke' : 'side') as IdView, shot: shotFromQuality(0.1) };

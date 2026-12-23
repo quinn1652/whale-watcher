@@ -1429,6 +1429,17 @@ export async function mobile(browser, base) {
     await visit('?scene=Identify&whaleId=J27&quality=0.8', 'identify-family-page', ['Identify'], `${idS} s.answerEcotype('srkw'); s.familyPage(s.whale.catalog.group);`);
     await visit('?scene=Identify&whaleId=J27&quality=0.8', 'identify-reveal', ['Identify'], `${idS} s.answerEcotype('srkw'); s.guessFamily(s.whale.catalog.group); s.pick = { index: 0, whale: s.photos[0].whales[0] }; const w = window.__catalog.getWhale('J27'); s.reveal(w, w, 'side');`);
     await visit('?scene=Summary', 'summary', ['Summary']);
+    // The trip report with a full set of prints and long captions (stand-in frames).
+    await visit('?scene=Summary', 'summary-photos', ['Summary'], `import('/src/state/GameState.ts').then(({ GameState }) => {
+      const tex = window.__game.textures;
+      for (let i = 0; i < 6; i++) {
+        const k = 'shot-99-' + i;
+        if (!tex.exists(k)) tex.addDynamicTexture(k, 400, 291).fill(0x3a7ca5 + i * 0x101010).render();
+        GameState.keepHighlight({ key: k, caption: i % 2 ? 'Colin riding a breaching whale (T137A ID\\'d!)' : 'A harbor seal, launched by orcas', score: 50 - i });
+      }
+      GameState.log.push('Photographed a Bigg\\'s hunt: seal launch', 'A seasick guest made it to the rail', 'Earned a shot back');
+      window.__game.scene.getScene('Summary').scene.restart();
+    });`);
     // The Christmas gift: the question (with its answer box) and the opened gift.
     const gift = { gift: await testGift() };
     await visit('?scene=Gift', 'gift', ['Gift'], null, 1500, gift);
@@ -1930,5 +1941,70 @@ export async function idflowSteps(browser, base) {
   st = await id(page, `return { stage: s.stage, cards: s.whaleCards.length };`);
   check(st.stage === 'whale' && st.cards >= 3, `a humpback goes straight to the fluke match (${st.cards} cards)`);
   await shot(page, 'idflow-humpback');
+  await page.close();
+}
+
+/**
+ * Trip report: the trip's best real photos come back as prints, from more than one encounter,
+ * with an ID'd whale captioned. Tap one to see it big.
+ */
+export async function summary(browser, base) {
+  const page = await openPage(browser, base, '?scene=Photo&whaleId=J27');
+  const scene = (name, fn) => page.evaluate(`(() => { const s = window.__game.scene.getScene('${name}'); ${fn} })()`);
+  const gs = (fn) => page.evaluate(`(async () => { const { GameState } = await import('/src/state/GameState.ts'); ${fn} })()`);
+  await gs('GameState.reset();');
+
+  // A few good shots of whatever's up.
+  const snaps = async (n) => {
+    for (let k = 0; k < n; k++) {
+      for (let i = 0; i < 60; i++) {
+        await sleep(150);
+        const up = await scene('Photo', `return s.whales.findIndex((w) => w.mode !== 'under' && w.e > 0.8);`);
+        if (up >= 0) {
+          await scene('Photo', `const w = s.whales[${up}]; s.viewfinder.setPosition(w.x, w.img.y - w.side.finH * s.px * 0.4); s.snap();`);
+          break;
+        }
+      }
+      await sleep(400);
+    }
+  };
+  const toIdentify = async () => {
+    await scene('Photo', 's.finish();');
+    for (let i = 0; i < 30 && !(await page.evaluate(`window.__game.scene.isActive('Identify')`)); i++) await sleep(200);
+    await sleep(400);
+  };
+
+  // Encounter 1: J27's family, ID'd right.
+  await snaps(4);
+  await toIdentify();
+  let kept = await gs('return GameState.highlights.length;');
+  check(kept >= 1 && kept <= 2, `an encounter keeps its best shot or two (${kept})`);
+  await scene('Identify', `s.answerEcotype('srkw'); s.countStep(); s.guessFamily(s.whale.catalog.group); s.roulette();`);
+  for (let i = 0; i < 40 && (await scene('Identify', 'return s.stage;')) !== 'whale'; i++) await sleep(150);
+  const named = await scene('Identify', `const w = window.__catalog.getWhale(s.pick.whale.id); s.reveal(w, w, s.pick.whale.view); return w.id;`);
+  const idCap = await gs(`return GameState.highlights.find((h) => h.caption.includes("ID'd"))?.caption ?? '';`);
+  check(idCap.includes(named), `the ID'd photo is captioned with who it is ("${idCap}")`);
+
+  // Encounter 2: a humpback, then a new roll (earlier keepers must survive the cleanup).
+  await page.evaluate(`window.__game.scene.getScene('Identify').scene.start('Photo', { whaleId: 'BCY0324' })`);
+  await sleep(800);
+  await snaps(3);
+  await toIdentify();
+  const st = await gs(`const tex = window.__game.textures;
+    return { n: GameState.highlights.length, alive: GameState.highlights.every((h) => tex.exists(h.key)), rolls: new Set(GameState.highlights.map((h) => h.key.split('-')[1])).size };`);
+  check(st.n >= 2 && st.alive, `keepers from both encounters still have their frames (${st.n}, alive: ${st.alive})`);
+  check(st.rolls === 2, `the report mixes both encounters (${st.rolls})`);
+
+  await page.evaluate(`window.__game.scene.getScene('Identify').scene.start('Summary')`);
+  await sleep(800);
+  const prints = await scene('Summary', `return s.children.list.filter((o) => o.type === 'Image' && o.texture.key.startsWith('shot-')).length;`);
+  check(prints === st.n, `the trip report shows the prints (${prints})`);
+  await shot(page, 'summary');
+  // Tap the first print.
+  await scene('Summary', `const card = s.children.list.find((o) => o.type === 'Rectangle' && o.input); card.emit('pointerdown');`);
+  await sleep(200);
+  const big = await scene('Summary', `return s.enlarged.length;`);
+  check(big > 0, 'tapping a print enlarges it');
+  await shot(page, 'summary-enlarged');
   await page.close();
 }

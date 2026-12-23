@@ -36,6 +36,7 @@ const CHECKS = {
   characters: checks.characters,
   colin: checks.colin,
   idflow: checks.idflow,
+  summary: checks.summary,
 };
 
 const args = process.argv.slice(2);

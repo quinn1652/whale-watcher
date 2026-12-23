@@ -20,6 +20,8 @@ export interface PhotoWhale {
 export interface TakenPhoto {
   key: string;
   whales: PhotoWhale[];
+  /** Worth a spot in the trip report: what's in it, and how good a keepsake it is. */
+  highlight?: { caption: string; score: number };
 }
 
 /**

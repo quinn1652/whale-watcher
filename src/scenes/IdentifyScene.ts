@@ -589,6 +589,20 @@ export class IdentifyScene extends Phaser.Scene {
       GameState.score += Math.round(100 + 200 * quality);
       GameState.addHappiness(5);
       GameState.log.push(`ID'd ${actual.id}${actual.nickname ? ` (${actual.nickname})` : ''}`);
+      // The photo you made the ID from goes in the trip report, captioned with who it is.
+      const key = this.photos[this.pick!.index].key;
+      if (key !== 'id-photo') {
+        const had = GameState.highlights.find((h) => h.key === key) ?? this.photos[this.pick!.index].highlight;
+        const name = `${actual.id}${actual.nickname ? ` "${actual.nickname}"` : ''}`;
+        // A plain ID shot just says who; a breach (or Colin on top) keeps its story and gains the name.
+        const isPlain = (c: string) => c.includes('textbook') || c === [actual.id, actual.nickname].filter(Boolean).join(' ');
+        const plain = !had || isPlain(had.caption);
+        const caption = plain ? `${name}: ID'd!` : had.caption.startsWith(actual.id) ? `${had.caption} (ID'd!)` : `${had.caption} (${actual.id} ID'd!)`;
+        // It stands in for this encounter's plain shots of the same whale.
+        const roll = key.split('-')[1];
+        GameState.highlights = GameState.highlights.filter((h) => h.key === key || h.key.split('-')[1] !== roll || !isPlain(h.caption));
+        GameState.keepHighlight({ key, caption, score: Math.max(had?.score ?? 0, 70 + 30 * quality) + 5 });
+      }
     }
     this.title(correct ? 'IDENTIFIED!' : 'NOT QUITE');
     const D = this.density;
