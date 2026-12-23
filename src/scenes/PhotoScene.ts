@@ -48,6 +48,16 @@ const EAGLE_SPEEDUP = 3;
  * ID guides, though it's a real (and much-photographed) male orca thing.
  */
 const FLOYD_BREACHERS = new Set(['T137A']); // Jack
+/** What the boat yells when Sam catches it on camera (one at random). */
+const FLOYD_LINES = ["THAT'S NOT A DORSAL FIN! 📸", "WELL, HE'S DEFINITELY A MALE! 📸 The whole boat saw that."];
+/** The last word on a Bigg's hunt, by prey. Nobody on the boat wants to say it. */
+const HUNT_ENDINGS: Record<'seal' | 'porpoise' | 'sealion', string> = {
+  seal: "…and the seal is gone. He's probably taking a nap, right? ... right?",
+  porpoise: "…and the porpoise is gone. It's probably just swimming really fast, right? ... right?",
+  sealion: "…and the sea lion is gone. He's probably just hauled out somewhere, right? ... right?",
+};
+/** Photographing Colin again, once his swim photo is already taken. */
+const COLIN_AGAIN = 'COLIN? What are you doing over there?';
 const SESSION_MS = 60_000;
 /** A wildlife shot this close to the frame's center (design px) earns a shot back. */
 const REFUND_DX = 60, REFUND_DY = 45;
@@ -358,10 +368,7 @@ export class PhotoScene extends Phaser.Scene {
     const near = w === this.whales[0] || w.c > 0.5;
     if (mode === 'breach' && near) toast(this, 'BREACH!', 120);
     if (mode === 'spyhop' && near) toast(this, 'Spy-hop! Someone\'s checking us out.', 120);
-    if (mode === 'lunge') {
-      if (near) toast(this, 'Lunge feeding!', 120);
-      this.gullsDive(w.x, w.water, 4);
-    }
+    if (mode === 'lunge') this.gullsDive(w.x, w.water, 4);
   }
 
   update() {
@@ -749,9 +756,10 @@ export class PhotoScene extends Phaser.Scene {
         this.bloodPool(x, water, c, 22);
         this.cameras.main.shake(200, 0.004);
         toast(this, 'RAM!', 150);
-        this.time.delayedCall(700, () => this.kill(x, water, c, hunters, dir));
+        this.time.delayedCall(700, () => this.kill(x, water, c, hunters, dir, 'sealion'));
       } else {
-        this.launch(prey.kind as 'seal' | 'porpoise', x, water, c, scale, dir, () => this.kill(x + dir * 90, water, c, hunters, dir));
+        const kind = prey.kind as 'seal' | 'porpoise';
+        this.launch(kind, x, water, c, scale, dir, () => this.kill(x + dir * 90, water, c, hunters, dir, kind));
       }
     });
   }
@@ -829,7 +837,7 @@ export class PhotoScene extends Phaser.Scene {
   }
 
   /** The end: a slick of blood spreading, the family sharing the meal, gulls coming in for scraps. */
-  private kill(x: number, water: number, c: number, hunters: PhotoWhale[], dir: 1 | -1) {
+  private kill(x: number, water: number, c: number, hunters: PhotoWhale[], dir: 1 | -1, prey: keyof typeof HUNT_ENDINGS) {
     this.moment = null;
     for (let k = 0; k < 6; k++) {
       this.time.delayedCall(k * 350, () => this.bloodPool(x + Phaser.Math.Between(-70, 70), water + Phaser.Math.Between(-2, 8), c, Phaser.Math.Between(14, 26)));
@@ -839,7 +847,7 @@ export class PhotoScene extends Phaser.Scene {
       this.surface(w, 'quick', true);
     }));
     this.time.delayedCall(900, () => this.gullsDive(x, water, 6));
-    toast(this, '…and that\'s lunch. Nature is metal.', 150, { minor: true });
+    toast(this, HUNT_ENDINGS[prey], 150, { minor: true });
     GameState.log.push('Watched a Bigg\'s hunt');
   }
 
@@ -1098,10 +1106,10 @@ export class PhotoScene extends Phaser.Scene {
       if (centered > 0.35 && !w.bonusTaken && (w.mode === 'breach' || w.mode === 'spyhop' || w.mode === 'lunge')) {
         w.bonusTaken = true;
         const floyd = w.mode === 'breach' && !!w.breachTex;
-        behavior = floyd ? 'PINK FLOYD! 📸 The whole boat saw that.' : { breach: 'BREACH SHOT! 📸', spyhop: 'Spy-hop shot!', lunge: 'Lunge shot!' }[w.mode];
+        behavior = floyd ? Phaser.Utils.Array.GetRandom(FLOYD_LINES) : { breach: 'BREACH SHOT! 📸', spyhop: 'Spy-hop shot!', lunge: 'Lunge shot!' }[w.mode];
         GameState.score += floyd ? 90 : 60;
         GameState.addHappiness(3);
-        GameState.log.push(floyd ? `Photographed ${w.profile.nickname ?? w.profile.id}'s Pink Floyd breach` : `Photographed a ${w.mode} (${w.profile.id})`);
+        GameState.log.push(floyd ? `Photographed ${w.profile.nickname ?? w.profile.id}'s very revealing breach` : `Photographed a ${w.mode} (${w.profile.id})`);
       }
     }
 
@@ -1136,6 +1144,8 @@ export class PhotoScene extends Phaser.Scene {
           behavior = SWIM_PHOTO.label;
           GameState.score += SWIM_PHOTO.points;
           GameState.log.push('Photographed Colin in the water');
+        } else if (col.state === 'swim' && col.swimTaken && !behavior) {
+          behavior = COLIN_AGAIN;
         }
       }
     }
@@ -1195,7 +1205,7 @@ export class PhotoScene extends Phaser.Scene {
   private finish() {
     if (this.finished) return;
     this.finished = true;
-    toast(this, 'Long dive… let’s check the photos!', 200);
+    toast(this, 'Good Job! Now let\'s check the photos!', 200);
     // The whole roll goes to the ID guide, with the encounter's whale (its family is the answer).
     // If no photo shows a whale, the guide falls back to a far, half-sunk fin from the burst.
     const best = this.best.get(this.whale.id) ?? { q: 0.1, view: (this.whale.features.fluke ? 'fluke' : 'side') as IdView, shot: shotFromQuality(0.1) };
