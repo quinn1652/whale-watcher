@@ -1,6 +1,6 @@
 /**
- * Sound: an original, light chiptune loop ("Salish Sea Sprint": just a 25% pulse melody over a
- * triangle bass) and retro sound effects (`sfx`): coin blips for points, a power-up run for big
+ * Sound: an original, light chiptune calypso ("Kelp Forest Calypso": a plucky, steel-pan-like
+ * pulse melody that rolls its long notes, an island bass and off-beat chord blips) and retro sound effects (`sfx`): coin blips for points, a power-up run for big
  * scores, a sparkle for sass stars, the shutter, a whale's blow, puking... All synthesized live
  * with Web Audio like an old console's sound chip. No audio files.
  *
@@ -46,51 +46,53 @@ const CHORDS: Record<string, number[]> = {
   Em: [4, 7, 11], C: [0, 4, 7], Am: [9, 0, 4], B: [11, 3, 6],
 };
 
-// Section A: bright and bouncy. Section B: climbs higher, the "epic" part.
+// "Kelp Forest Calypso", the main song: an original island tune in G. Calypso melodies push
+// against the beat, so most bars ride a 3+3+2 rhythm; long notes are rolled like a steel pan.
+// Section A: sunny and bouncy. Section B: drifts into E minor and climbs higher.
 const LEAD_A = melody([
-  'A4:2 D5:2 F#5:2 A5:4 F#5:2 A5:2 B5:2',
-  'A5:6 F#5:2 D5:4 B4:4',
-  'B4:2 D5:2 G5:2 B5:4 A5:2 G5:2 F#5:2',
-  'E5:6 C#5:2 A4:4 -:4',
-  'A4:2 D5:2 F#5:2 A5:4 F#5:2 A5:2 D6:2',
-  'C#6:4 B5:4 A5:2 F#5:2 D5:4',
-  'G5:4 B5:4 A5:4 C#6:4',
-  'D6:8 -:2 A5:2 D6:4',
+  'D5:3 G5:3 B5:2 A5:3 G5:3 E5:2',
+  'E5:3 G5:3 C6:2 B5:4 G5:4',
+  'F#5:3 A5:3 D6:2 C6:2 B5:2 A5:4',
+  'G5:6 B5:2 D5:8',
+  'D5:3 G5:3 B5:2 D6:3 B5:3 G5:2',
+  'E6:3 C6:3 G5:2 A5:2 B5:2 C6:4',
+  'C6:3 B5:3 A5:2 F#5:3 E5:3 D5:2',
+  'G5:3 B5:3 D6:2 G6:6 -:2',
 ]);
 const LEAD_B = melody([
-  'B5:4 A5:2 G5:2 D5:4 G5:4',
-  'C#6:4 B5:2 A5:2 E5:4 A5:4',
-  'A5:2 C#6:2 F#6:4 E6:2 C#6:2 A5:4',
-  'B5:6 A5:2 F#5:4 D5:4',
-  'G5:2 B5:2 D6:4 B5:2 D6:2 G6:4',
-  'F#6:2 E6:2 C#6:4 A5:2 C#6:2 E6:4',
-  'F#6:4 E6:4 D6:4 A5:4',
-  'E6:6 C#6:2 A5:4 -:4',
+  'B5:2 -:1 B5:1 G5:2 E5:2 B5:3 A5:3 G5:2',
+  'C6:2 -:1 C6:1 G5:2 E5:2 C6:3 B5:3 A5:2',
+  'B5:3 D6:3 G6:2 F#6:2 E6:2 D6:4',
+  'A5:6 F#5:2 D5:4 -:4',
+  'E6:3 D6:3 B5:2 G5:3 B5:3 E6:2',
+  'G6:3 E6:3 C6:2 E6:4 G6:4',
+  'A6:3 G6:3 E6:2 F#6:3 D6:3 A5:2',
+  'G6:8 D6:2 B5:2 G5:4',
 ]);
-const CHORDS_A = ['D', 'D', 'Bm', 'Bm', 'G', 'G', 'A', 'A', 'D', 'D', 'Bm', 'Bm', 'G', 'A', 'D', 'D'];
-const CHORDS_B = ['G', 'G', 'A', 'A', 'F#m', 'F#m', 'Bm', 'Bm', 'G', 'G', 'A', 'A', 'D', 'D', 'A', 'A'];
+const CHORDS_A = ['G', 'G', 'C', 'C', 'D', 'D', 'G', 'G', 'G', 'G', 'C', 'C', 'Am', 'D', 'G', 'G'];
+const CHORDS_B = ['Em', 'Em', 'C', 'C', 'G', 'G', 'D', 'D', 'Em', 'Em', 'C', 'C', 'Am', 'D', 'G', 'G'];
 
-// The mini-game song ("Blanket Rush"): a different tune for a race against the clock. E minor,
-// short staccato notes on a thin 12.5% pulse, a syncopated bass and a ticking hi-hat.
+// The mini-game song ("Blanket Rush"): a fast island race, soca-style, in E minor. A different
+// tune from the main song: hurried pan figures, a tresillo bass (3-3-2), a shaker and off-beat strums.
 const LEAD_X = melody([
-  'E5:1 -:1 E5:1 -:1 G5:2 E5:2 B5:2 A5:2 G5:2 F#5:2',
-  'E5:1 -:1 E5:1 -:1 G5:2 E5:2 C6:4 B5:4',
-  'D5:1 -:1 D5:1 -:1 F#5:2 D5:2 A5:2 G5:2 F#5:2 E5:2',
-  'D#5:2 F#5:2 B5:4 A5:2 G5:2 F#5:4',
-  'E5:1 -:1 E5:1 -:1 G5:2 E5:2 B5:2 A5:2 G5:2 F#5:2',
-  'E5:1 -:1 E5:1 -:1 G5:2 C6:2 E6:4 D6:2 C6:2',
-  'C6:2 B5:2 A5:2 E5:2 A5:2 B5:2 C6:4',
-  'B5:2 A5:2 G5:2 F#5:2 D#5:4 B4:4',
+  'E5:2 G5:1 B5:3 G5:2 E6:3 D6:3 B5:2',
+  'C6:3 B5:3 G5:2 E5:2 G5:2 C6:4',
+  'D5:2 F#5:1 A5:3 F#5:2 D6:3 C6:3 A5:2',
+  'B5:3 A5:3 F#5:2 D#5:4 B4:4',
+  'E5:2 G5:1 B5:3 G5:2 E6:3 D6:3 B5:2',
+  'E6:3 D6:3 C6:2 G5:3 E5:3 C6:2',
+  'A5:3 C6:3 E6:2 D6:2 C6:2 A5:4',
+  'B5:2 -:1 B5:1 D#6:2 F#6:2 B5:8',
 ]);
 const LEAD_Y = melody([
-  'B5:1 -:1 B5:1 -:1 B5:2 E6:2 D6:2 B5:2 G5:4',
-  'C6:1 -:1 C6:1 -:1 C6:2 E6:2 G6:4 E6:4',
-  'D6:1 -:1 D6:1 -:1 D6:2 F#6:2 A6:4 F#6:4',
-  'F#6:2 D#6:2 B5:2 D#6:2 F#6:4 -:4',
-  'E6:2 G6:2 B6:2 G6:2 E6:2 B5:2 G5:2 B5:2',
-  'C6:2 E6:2 G6:2 E6:2 C6:2 G5:2 E5:2 G5:2',
-  'A5:2 C6:2 E6:2 A6:2 B6:2 A6:2 G6:2 F#6:2',
-  'E6:4 B5:2 G5:2 E5:4 -:4',
+  'G6:1 -:1 G6:1 -:1 E6:2 B5:2 G6:3 F#6:3 E6:2',
+  'E6:1 -:1 E6:1 -:1 C6:2 G5:2 E6:3 D6:3 C6:2',
+  'F#6:3 A6:3 F#6:2 D6:3 A5:3 D6:2',
+  'D#6:3 F#6:3 B6:2 A6:2 F#6:2 D#6:4',
+  'E6:3 B5:3 G5:2 B5:3 E6:3 G6:2',
+  'G6:3 E6:3 C6:2 E6:3 G6:3 C7:2',
+  'A6:3 E6:3 C6:2 B5:3 D#6:3 F#6:2',
+  'E6:8 B5:2 G5:2 E5:4',
 ]);
 const CHORDS_X = ['Em', 'Em', 'C', 'C', 'D', 'D', 'B', 'B', 'Em', 'Em', 'C', 'C', 'Am', 'Am', 'B', 'B'];
 const CHORDS_Y = ['Em', 'Em', 'C', 'C', 'D', 'D', 'B', 'B', 'Em', 'Em', 'C', 'C', 'Am', 'B', 'Em', 'Em'];
@@ -99,10 +101,10 @@ type Section = { lead: Note[]; chords: string[] };
 type Song = {
   step: number;
   sections: Section[];
-  /** 'smooth': held 25% pulse notes with vibrato. 'staccato': short 12.5% pulse notes. */
-  lead: 'smooth' | 'staccato';
-  /** 'octaves': bouncing 8ths. 'syncopated': hits on 1, the "and" of 1, and 2… (3-3-2). */
-  bass: 'octaves' | 'syncopated';
+  /** 'calypso': root on 1 and 3, the fifth on the "and" of 2 and on 4. 'syncopated': 3-3-2 hits. */
+  bass: 'calypso' | 'syncopated';
+  /** Quiet off-beat chord blips (the strum of an island band). */
+  comp?: boolean;
   /** Lead volume. */
   leadVol: number;
   hats: boolean;
@@ -110,21 +112,21 @@ type Song = {
 const sixteenth = (bpm: number) => 60 / bpm / 4;
 export type SongName = 'trip' | 'minigame';
 const SONGS: Record<SongName, Song> = {
-  /** "Salish Sea Sprint": A, A, B, B (about 53 s). */
+  /** "Kelp Forest Calypso": A, A, B, A (about 58 s at 132 bpm). */
   trip: {
-    step: sixteenth(144),
-    sections: [{ lead: LEAD_A, chords: CHORDS_A }, { lead: LEAD_A, chords: CHORDS_A }, { lead: LEAD_B, chords: CHORDS_B }, { lead: LEAD_B, chords: CHORDS_B }],
-    lead: 'smooth',
-    bass: 'octaves',
+    step: sixteenth(132),
+    sections: [{ lead: LEAD_A, chords: CHORDS_A }, { lead: LEAD_A, chords: CHORDS_A }, { lead: LEAD_B, chords: CHORDS_B }, { lead: LEAD_A, chords: CHORDS_A }],
+    bass: 'calypso',
+    comp: true,
     hats: false,
-    leadVol: 0.3,
+    leadVol: 0.32,
   },
-  /** "Blanket Rush": X, Y (about 23 s at 168 bpm), for the 30 s mini-games. */
+  /** "Blanket Rush": X, Y (about 23 s at 168 bpm), for the 30 s mini-games. Same island band, in a hurry. */
   minigame: {
     step: sixteenth(168),
     sections: [{ lead: LEAD_X, chords: CHORDS_X }, { lead: LEAD_Y, chords: CHORDS_Y }],
-    lead: 'staccato',
     bass: 'syncopated',
+    comp: true,
     hats: true,
     leadVol: 0.34,
   },
@@ -205,39 +207,71 @@ function playStep(i: number, t: number) {
 
   for (const n of sec.lead) {
     if (n.step !== s) continue;
-    if (song.lead === 'smooth') tone(pulse25, hz(n.midi), t, n.len * STEP * 0.95, song.leadVol, true);
-    else tone(pulse12, hz(n.midi), t, Math.min(n.len, 2) * STEP * 0.5, song.leadVol);
+    // one ringing pluck, or for long notes a roll of 16ths that swells back after the first hit
+    if (n.len < 4) pan(hz(n.midi), t, n.len * STEP, song.leadVol);
+    else for (let r = 0; r < n.len; r++) pan(hz(n.midi), t + r * STEP, STEP, song.leadVol * (r === 0 ? 1 : 0.55 + 0.1 * (r % 2)));
   }
 
   const chord = CHORDS[sec.chords[Math.floor(s / 8)]];
   const root = 36 + chord[0]; // C2..B2
   const low = root < 40 ? root + 12 : root; // keep it E2..D#3 so small speakers can play it
-  if (song.bass === 'octaves') {
-    // root, bouncing octaves in 8ths
-    if (inBar % 2 === 0) tone('triangle', hz(inBar % 4 === 0 ? low : low + 12), t, STEP * 1.8, 0.5);
+  if (song.bass === 'calypso') {
+    // "boom ... ba-boom": root on 1 and 3, the fifth on the "and" of 2 and on 4
+    const k = inBar % 8;
+    if (k === 0) tone('triangle', hz(low), t, STEP * 3, 0.55);
+    else if (k === 6) tone('triangle', hz(low + 7), t, STEP * 1.8, 0.45);
+    else if (k === 4 && inBar === 12) tone('triangle', hz(low + 7), t, STEP * 1.8, 0.4);
   } else {
     // a 3-3-2 groove in each half bar, the last hit up an octave
     const k = inBar % 8;
     if (k === 0 || k === 3) tone('triangle', hz(low), t, STEP * 1.6, 0.55);
     else if (k === 6) tone('triangle', hz(low + 12), t, STEP * 1.4, 0.5);
   }
-  if (song.hats && inBar % 2 === 1) tick16(t, inBar % 4 === 3 ? 0.16 : 0.08);
+  if (song.comp && inBar % 4 === 2) {
+    // a short off-beat chord blip, up in the middle register
+    for (const pc of chord) tone(pulse12, hz(60 + pc), t, STEP * 0.6, 0.06);
+  }
+  if (song.hats) tick16(t, inBar % 4 === 2 ? 0.14 : inBar % 2 ? 0.06 : 0.04); // a shaker on every 16th, leaning on the off-beats
 }
 
-/** A tiny closed hi-hat. */
+/** A steel-pan-ish pluck: a bright ping that drops a hair in pitch and rings away, with a soft octave on top. */
+function pan(freq: number, t: number, dur: number, vol: number) {
+  const c = ctx!;
+  const ring = Math.max(0.12, Math.min(dur, 0.45));
+  for (const [wave, mul, v] of [[pulse25, 1, 1], ['sine', 2, 0.35]] as const) {
+    const osc = c.createOscillator();
+    if (wave instanceof PeriodicWave) osc.setPeriodicWave(wave);
+    else osc.type = wave;
+    osc.frequency.setValueAtTime(freq * mul * 1.012, t);
+    osc.frequency.exponentialRampToValueAtTime(freq * mul, t + 0.03);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol * v, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(vol * v * 0.35, t + ring * 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + ring);
+    osc.connect(g).connect(musicBus);
+    osc.start(t);
+    osc.stop(t + ring + 0.02);
+  }
+  notesScheduled++;
+}
+
+/** One shake of a shaker: a soft swish of high noise. */
 function tick16(t: number, vol: number) {
   const c = ctx!;
   const src = c.createBufferSource();
   src.buffer = noise;
   const f = c.createBiquadFilter();
-  f.type = 'highpass';
-  f.frequency.value = 8000;
+  f.type = 'bandpass';
+  f.frequency.value = 7000;
+  f.Q.value = 1.2;
   const g = c.createGain();
-  g.gain.setValueAtTime(vol, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
   src.connect(f).connect(g).connect(musicBus);
-  src.start(t);
-  src.stop(t + 0.04);
+  src.start(t, Math.random() * 0.9);
+  src.stop(t + 0.07);
 }
 
 function tick() {
